@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>CAMFIGHT</title>
-<meta name="claude:search" content="카메라 화면 속으로 가상의 적 병사가 걸어 들어오는 1인용 AR 슈팅 게임 프로토타입. 폰을 돌려 조준하고 화면에 보이는 소총으로 쏘며 웨이브를 버틴다. 세로와 가로 화면을 모두 지원하고 일시정지와 나가기가 있다. 어두운 화면에 호박색 HUD와 스텐실 글꼴을 쓴다. 레이저 태그, 서바이벌 게임, FPS 싱글 모드.">
+<meta name="claude:search" content="카메라 화면 속으로 가상의 적 병사가 걸어 들어오는 1인용 AR 슈팅 게임 프로토타입. 폰을 돌려 조준하고 조준 버튼으로 조준경을 들여다보고 쏘며 웨이브를 버틴다. 세로와 가로 화면을 모두 지원하고 일시정지와 나가기가 있다. 어두운 화면에 호박색 HUD와 스텐실 글꼴을 쓴다. 레이저 태그, 서바이벌 게임, FPS 싱글 모드.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@500;700&family=Saira+Condensed:wght@600;700&family=Saira+Stencil+One&display=swap" rel="stylesheet">
 <style>
@@ -74,13 +74,13 @@ body.cam-on #cam{display:block}
 #ui.short .sheet{gap:8px;padding:16px} #ui.short .steps{display:none} #ui.short .sheet h1{font-size:40px}
 </style>
 <section id="start" class="sheet" aria-labelledby="ttl">
-  <p class="eyebrow">싱글 모드 프로토타입 · V2</p>
+  <p class="eyebrow">싱글 모드 프로토타입 · V3</p>
   <h1 id="ttl">CAMFIGHT</h1>
   <p class="lede">카메라 화면 속으로 걸어 들어오는 가상의 적을 쓰러뜨리고, 웨이브를 최대한 오래 버티세요.</p>
   <ol class="steps">
-    <li><b>찾기</b><span>가장자리 화살표와 레이더가 적의 방향을 알려줍니다.</span></li>
-    <li><b>조준</b><span>폰을 돌려 조준점을 적에게 맞춥니다. 머리를 맞히면 피해가 3배입니다.</span></li>
-    <li><b>발사</b><span>누르고 있으면 연사됩니다. 붉은 고리가 다 조여들기 전에 쓰러뜨리면 공격을 막습니다.</span></li>
+    <li><b>찾기</b><span>가장자리 화살표와 레이더가 적의 방향을 알려줍니다. 붉은 고리가 조여드는 적이 곧 쏩니다.</span></li>
+    <li><b>조준</b><span>조준 버튼으로 조준경을 켜고 십자선 중앙을 적에게 맞춥니다. 머리는 피해가 3배입니다.</span></li>
+    <li><b>발사</b><span>누르고 있으면 연사됩니다. 조준경 없이 쏘면 탄이 퍼집니다.</span></li>
   </ol>
   <p id="envNote" class="note">시작하면 카메라와 동작 센서 권한을 묻습니다.</p>
   <button id="startBtn" class="go" type="button">작전 시작</button>
@@ -141,9 +141,12 @@ button.chip{pointer-events:auto;border-left:2px solid var(--amber);min-height:30
 #toast.show{opacity:1}
 .bottom{display:flex;justify-content:space-between;align-items:flex-end}
 .rnd{pointer-events:auto;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:none}
-#reloadBtn{--p:0;width:78px;height:78px;border:0;font:700 12px/1 var(--body);color:var(--dim);
+.lgroup{display:flex;align-items:flex-end;gap:10px}
+#adsBtn{width:88px;height:88px;border:2px solid var(--bone);background:rgba(10,15,20,.55);font:700 17px/1 var(--body);color:var(--bone);letter-spacing:.06em}
+#adsBtn.on{background:var(--bone);color:#14100a}
+#reloadBtn{--p:0;width:70px;height:70px;border:0;font:700 12px/1 var(--body);color:var(--dim);
   background:radial-gradient(closest-side,rgba(10,15,20,.82) 84%,transparent 86%),conic-gradient(var(--amber) calc(var(--p)*1turn),rgba(239,233,220,.22) 0)}
-#reloadBtn b{font:700 30px/1 var(--hud);color:var(--bone);font-variant-numeric:tabular-nums}
+#reloadBtn b{font:700 26px/1 var(--hud);color:var(--bone);font-variant-numeric:tabular-nums}
 #reloadBtn.empty b{color:var(--hostile)}
 #fireBtn{width:104px;height:104px;border:3px solid var(--amber);background:rgba(255,173,31,.16);font:700 20px/1 var(--body);color:var(--bone);letter-spacing:.08em}
 #fireBtn:active{background:rgba(255,173,31,.4)}
@@ -167,7 +170,10 @@ button.chip{pointer-events:auto;border-left:2px solid var(--amber);min-height:30
   <div id="banner" role="status"></div>
   <p id="toast" role="status"></p>
   <div class="bottom">
-    <button id="reloadBtn" class="rnd" type="button" aria-label="장전"><b id="ammoNum">30</b>장전</button>
+    <div class="lgroup">
+      <button id="adsBtn" class="rnd" type="button" aria-pressed="false">조준</button>
+      <button id="reloadBtn" class="rnd" type="button" aria-label="장전"><b id="ammoNum">30</b>장전</button>
+    </div>
     <button id="fireBtn" class="rnd" type="button">발사</button>
   </div>
 </div>
@@ -217,12 +223,13 @@ function deviceQuat(alpha, beta, gamma, screenDeg) {
 const view = { q: [0,0,0,1], mode: 'drag', cam: false, az: 0, pitch: 0, gyroSeen: false, gq: null };
 const ui = { rot: 0, W: 0, H: 0, land: false };     // rot: 페이지 기준으로 UI를 돌린 각도(0, 90, -90)
 let qInv = [0,0,0,1], W = 0, H = 0, DPR = 1, F = 600, radar = null;
+let Fw = 600;     // 지금 그리는 패스의 초점거리(px): 평소에는 F, 조준경 안은 F × 배율
 const setDragQ = () => { view.q = qEulerYXZ(view.pitch, -view.az, rad(ui.rot)); };   // 드래그 모드에서는 UI 방향만큼 화면을 기울여 준다
 function viewDir() { const f = qrot(view.q, [0,0,-1]); return { az: Math.atan2(f[0], -f[2]), el: Math.asin(clamp(f[1], -1, 1)) }; }
 function proj(v) {
   const c = qrot(qInv, v);
   if (c[2] > -1e-3) return null;
-  const k = F / -c[2];
+  const k = Fw / -c[2];
   return { x: W/2 + c[0]*k, y: H/2 - c[1]*k, c };
 }
 function layoutUi() {
@@ -242,7 +249,7 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = cv.clientWidth || window.innerWidth; H = cv.clientHeight || window.innerHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  F = (Math.max(W, H) / 2) / Math.tan(LONG_FOV / 2);
+  F = (Math.max(W, H) / 2) / Math.tan(LONG_FOV / 2); Fw = F;
   layoutUi();
 }
 // 폰을 실제로 어떻게 쥐고 있는지: 중력 방향이 페이지의 어느 쪽인지로 판단 (자이로 모드에서만)
@@ -322,7 +329,7 @@ for (const k in TYPES) { const T = TYPES[k]; T.k = T.h / 1.75; T.w = .5 * T.k * 
 const MAG = 30, RELOAD_MS = 1800, FIRE_GAP = 100, DRAG_SENS = 2.2;
 const S = { phase: 'menu', t: 0, hp: 100, ammo: MAG, reloading: false, reloadEnd: 0, lastShot: 0, score: 0, kills: 0, shots: 0, hits: 0,
   wave: 0, queue: [], spawnT: 0, breakT: 0, enemies: [], parts: [], pops: [], bolts: [], hurt: 0, hurtV: null, kick: 0, hitMark: 0, headMark: 0, beam: 0,
-  combo: 0, comboT: 0, holding: false, target: null, best: 0, muted: false, orient: 'auto', pausedAt: 0 };
+  combo: 0, comboT: 0, holding: false, target: null, best: 0, muted: false, orient: 'auto', pausedAt: 0, ads: false, adsA: 0, shotUx: 0, shotUy: 0 };
 const STORE = 'ar-drone-intercept:v1';
 try { const d = JSON.parse(localStorage.getItem(STORE) || '{}'); if (typeof d.best === 'number') S.best = d.best; S.muted = !!d.muted; if (['auto', 'land', 'port'].includes(d.orient)) S.orient = d.orient; } catch (e) {}
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ best: S.best, muted: S.muted, orient: S.orient })); } catch (e) {} };
@@ -359,7 +366,8 @@ function nextWave() {
 function show(id) { for (const s of ['start', 'over', 'pause', 'hud']) $(s).hidden = s !== id; }
 function startGame() {
   Object.assign(S, { phase: 'play', hp: 100, ammo: MAG, reloading: false, score: 0, kills: 0, shots: 0, hits: 0, wave: 0, queue: [], breakT: 0,
-    enemies: [], parts: [], pops: [], bolts: [], hurt: 0, kick: 0, beam: 0, hitMark: 0, headMark: 0, combo: 0, comboT: 0, holding: false, target: null });
+    enemies: [], parts: [], pops: [], bolts: [], hurt: 0, kick: 0, beam: 0, hitMark: 0, headMark: 0, combo: 0, comboT: 0, holding: false, target: null, ads: false, adsA: 0 });
+  $('adsBtn').classList.remove('on'); $('adsBtn').setAttribute('aria-pressed', 'false');
   if (view.mode === 'drag') { view.az = 0; view.pitch = rad(-4); setDragQ(); }
   show('hud'); resize(); nextWave();
 }
@@ -383,23 +391,26 @@ function exitToMenu() {
   try { const s = video.srcObject; if (s) s.getTracks().forEach(t => t.stop()); video.srcObject = null; } catch (e) {}
   try { window.removeEventListener('deviceorientation', onOrient, true); } catch (e) {}
   try { if (wake) wake.release(); } catch (e) {} wake = null;
-  view.mode = 'drag'; view.cam = false; view.gyroSeen = false; view.gq = null; sensorsTried = false; document.body.classList.remove('cam-on');
+  view.mode = 'drag'; view.cam = false; view.gyroSeen = false; view.gq = null; sensorsTried = false; document.body.classList.remove('cam-on'); S.ads = false; S.adsA = 0;
   S.parts = []; S.pops = []; S.bolts = []; S.hurt = 0;
   const b = $('startBtn'); b.disabled = false; b.textContent = '작전 시작';
   ui.rot = wantRot(); show('start'); layoutUi(); demoScene(); b.focus();
 }
 
 /* ---------- 사격 ---------- */
-// 조준점(화면 중앙)이 발~머리 선분에서 얼마나 떨어졌는지로 판정한다
-function aim(e) {
+// 겨눈 점 (x, y)가 발~머리 선분에서 얼마나 떨어졌는지로 판정한다. 좌표는 지금 패스(Fw)의 화면 좌표
+function aim(e, x, y, assist) {
   if (!e.vis || e.demo) return null;
-  const cx = W/2, cy = H/2, dx = e.hx - e.fx, dy = e.hy - e.fy, l2 = dx*dx + dy*dy; if (l2 < 1) return null;
-  const t = clamp(((cx - e.fx)*dx + (cy - e.fy)*dy) / l2, 0, 1), d = Math.hypot(cx - e.fx - dx*t, cy - e.fy - dy*t);
-  const assist = F * Math.tan(rad(view.mode === 'gyro' ? 1 : .6));
+  const dx = e.hx - e.fx, dy = e.hy - e.fy, l2 = dx*dx + dy*dy; if (l2 < 1) return null;
+  const t = clamp(((x - e.fx)*dx + (y - e.fy)*dy) / l2, 0, 1), d = Math.hypot(x - e.fx - dx*t, y - e.fy - dy*t);
   if (d > e.s * e.T.w * (t > .47 && t < .84 ? .5 : .32) + assist) return null;      // 몸통은 넓고 다리와 머리는 좁다
   return { head: t > .86 && d < e.s * .13 * e.T.k + assist * .7 };
 }
-function pickTarget() { let best = null; for (const e of S.enemies) { const a = aim(e); if (a && (!best || e.dist < best.e.dist)) best = { e, head: a.head }; } return best; }
+function pickTarget(x, y, assist) { let best = null; for (const e of S.enemies) { const a = aim(e, x, y, assist); if (a && (!best || e.dist < best.e.dist)) best = { e, head: a.head }; } return best; }
+function toggleAds(on) {
+  if (S.phase !== 'play') return; S.ads = typeof on === 'boolean' ? on : !S.ads;
+  $('adsBtn').classList.toggle('on', S.ads); $('adsBtn').setAttribute('aria-pressed', String(S.ads));
+}
 function reload() {
   if (S.phase !== 'play' || S.reloading || S.ammo === MAG) return;
   S.reloading = true; S.reloadEnd = performance.now() + RELOAD_MS; sfx.reload();
@@ -412,9 +423,14 @@ function fire() {
   const now = performance.now();
   if (S.phase !== 'play' || S.reloading || now - S.lastShot < FIRE_GAP) return;
   if (S.ammo <= 0) { sfx.empty(); reload(); return; }
-  qInv = qconj(view.q); for (const e of S.enemies) place(e);
+  qInv = qconj(view.q); const sc = scoped(); Fw = sc ? F * ZOOM : F; for (const e of S.enemies) place(e);
   S.ammo--; S.shots++; S.lastShot = now; S.kick = 1; S.beam = 1; sfx.shoot(); vib(10);
-  const t = pickTarget();
+  let ax = W/2, ay = H/2, assist = Fw * Math.tan(rad(.35)); S.shotUx = S.shotUy = 0;
+  if (!sc) {                                   // 조준경 없이 쏘면 2.4도 원뿔 안에서 탄이 퍼진다
+    const r = F * Math.tan(rad(2.4)) * Math.sqrt(Math.random()), a = rand(0, TAU), c = Math.cos(rad(ui.rot)), s = Math.sin(rad(ui.rot));
+    S.shotUx = r * Math.cos(a); S.shotUy = r * Math.sin(a); ax += S.shotUx * c - S.shotUy * s; ay += S.shotUx * s + S.shotUy * c; assist = F * Math.tan(rad(.3));
+  }
+  const t = pickTarget(ax, ay, assist); Fw = F;
   if (t) {
     const e = t.e; S.hits++; e.hp -= t.head ? 3 : 1; e.flash = 1; S.hitMark = 1; if (t.head) S.headMark = 1;
     const p = wpos(e, e.T.h * (t.head ? .92 : .68));
@@ -442,8 +458,9 @@ function enemyFire(e) {
 function update(dt) {
   if (view.mode === 'gyro' && view.gq) view.q = view.gq;
   else if (S.phase === 'menu') { view.az = (ui.land ? rad(-12) : 0) + Math.sin(S.t * .3) * rad(2.5); view.pitch = rad(ui.land ? -6 : -21); setDragQ(); }   // 안내 상자에 가리지 않게: 세로는 내려다보고, 가로는 왼쪽으로 돌려 적을 오른쪽에 둔다
-  qInv = qconj(view.q);
+  qInv = qconj(view.q); Fw = F;
   const r = wantRot(); if (r !== ui.rot) { ui.rot = r; layoutUi(); qInv = qconj(view.q); }
+  S.adsA = clamp(S.adsA + (S.ads && !S.reloading && S.phase === 'play' ? 1 : -1) * dt / .16, 0, 1);
   if (S.phase === 'pause') { for (const e of S.enemies) place(e); return; }
   for (const e of S.enemies) {
     e.flash = Math.max(0, e.flash - dt * 6); e.shot = Math.max(0, e.shot - dt * 7);
@@ -478,7 +495,8 @@ function update(dt) {
     if (S.breakT <= 0) { S.breakT = 2.8; const heal = Math.min(20, 100 - S.hp); S.hp += heal; banner('구역 확보', heal ? 'HP +' + heal : '다음 웨이브 대기'); }
     else { S.breakT -= dt; if (S.breakT <= 0) nextWave(); }
   }
-  S.target = pickTarget();
+  S.target = null;
+  if (scoped()) { Fw = F * ZOOM; for (const e of S.enemies) place(e); S.target = pickTarget(W/2, H/2, Fw * Math.tan(rad(.35))); Fw = F; }
 }
 
 /* ---------- 그리기: 배경과 적 ---------- */
@@ -486,14 +504,14 @@ const STARS = Array.from({ length: 130 }, () => ({ v: dirv(rand(-Math.PI, Math.P
 function drawBackdrop() {
   ctx.fillStyle = '#0d141b'; ctx.fillRect(0, 0, W, H);
   // 지평선을 기준으로 하늘과 바닥을 채운다: 카메라 좌표계의 위쪽 벡터로 화면 위 지평선 직선을 구함
-  const u = qrot(qInv, [0, 1, 0]), A = u[0], B = -u[1], C = -u[2] * F, n = Math.hypot(A, B);
+  const u = qrot(qInv, [0, 1, 0]), A = u[0], B = -u[1], C = -u[2] * Fw, n = Math.hypot(A, B);
   ctx.save();
   if (n < 1e-4) { if (C < 0) { ctx.fillStyle = '#18222c'; ctx.fillRect(0, 0, W, H); } }
   else {
     const k = -C / (n * n), L = Math.hypot(W, H) * 3;
     ctx.translate(W/2 + A*k, H/2 + B*k); ctx.rotate(Math.atan2(A, -B));
-    const sky = ctx.createLinearGradient(0, -F * .9, 0, 0); sky.addColorStop(0, '#0a0f14'); sky.addColorStop(1, '#1a2733'); ctx.fillStyle = sky; ctx.fillRect(-L, -L, 2*L, L);
-    const g = ctx.createLinearGradient(0, 0, 0, F * .8); g.addColorStop(0, '#2a3945'); g.addColorStop(1, '#0c131a'); ctx.fillStyle = g; ctx.fillRect(-L, 0, 2*L, L);
+    const sky = ctx.createLinearGradient(0, -Fw * .9, 0, 0); sky.addColorStop(0, '#0a0f14'); sky.addColorStop(1, '#1a2733'); ctx.fillStyle = sky; ctx.fillRect(-L, -L, 2*L, L);
+    const g = ctx.createLinearGradient(0, 0, 0, Fw * .8); g.addColorStop(0, '#2a3945'); g.addColorStop(1, '#0c131a'); ctx.fillStyle = g; ctx.fillRect(-L, 0, 2*L, L);
     ctx.fillStyle = 'rgba(255,173,31,.5)'; ctx.fillRect(-L, -1, 2*L, 2);
   }
   ctx.restore();
@@ -546,54 +564,53 @@ function drawSoldier(e) {
   ctx.restore();
 }
 
-/* ---------- 그리기: 1인칭 소총 ---------- */
-// 특정 실제 총이 아닌, 부착물을 모두 단 가상의 전술 카빈. 상자들을 간단한 원근 투영으로 그린다
-// 좌표(m): x 오른쪽, y 위, z 총구 방향. 그리는 순서가 곧 가림 순서(먼 것, 아래 것부터)
-const GUN = (() => {
-  const B = [], BLK = [44, 50, 57], TAN = [152, 128, 94], STEEL = [84, 91, 100], DARK = [24, 28, 33];
-  const add = (cx, w, y0, y1, z0, z1, col, tag) => B.push({ x0: cx - w/2, x1: cx + w/2, y0, y1, z0, z1, col, tag });
-  add(0, .042, -.021, .021, .58, .80, DARK);              // 소음기
-  add(0, .018, -.009, .009, .53, .60, STEEL);             // 총열
-  add(0, .030, -.125, -.032, .33, .37, TAN);              // 수직 손잡이
-  add(0, .046, -.032, .034, .23, .53, TAN);               // 핸드가드
-  add(-.038, .030, -.014, .016, .40, .47, DARK);          // 측면 라이트
-  add(0, .030, -.20, -.050, .095, .155, DARK, 'mag');     // 탄창
-  add(0, .048, -.050, .034, 0, .23, BLK);                 // 리시버
-  add(0, .024, .034, .046, 0, .53, DARK);                 // 상부 레일
-  add(0, .008, .046, .078, .50, .512, DARK);              // 가늠쇠
-  add(0, .044, .046, .070, .36, .44, TAN);                // 레이저 모듈
-  add(0, .042, .046, .058, .07, .15, DARK);               // 도트 사이트 받침
-  add(.021, .006, .058, .106, .138, .15, DARK);           // 도트 사이트 틀: 오른쪽 기둥
-  add(0, .048, .106, .112, .138, .15, DARK, 'dot');       // 틀 윗변 (그리기 직전에 유리와 붉은 점을 그린다)
-  add(-.021, .006, .058, .106, .138, .15, DARK);          // 틀 왼쪽 기둥
-  return B;
-})();
-const shade = (c, s) => 'rgb(' + Math.round(c[0]*s) + ',' + Math.round(c[1]*s) + ',' + Math.round(c[2]*s) + ')';
-function drawGun() {
-  const m = Math.min(ui.W, ui.H), fv = (m / 2) / Math.tan(rad(27)), Z0 = .22;
+/* ---------- 그리기: 소총과 조준경 ---------- */
+// 특정 실제 총을 본뜬 것이 아닌 가상의 카빈을 3D로 모델링해 미리 렌더한 이미지 두 장: 평소 시점, 조준경을 들여다본 시점
+const loadImg = src => { const im = new Image(); im.ok = false; im.onload = () => { im.ok = true; }; im.src = src; return im; };
+const IMG = { hip: loadImg('gun_hip.webp'), ads: loadImg('gun_ads.webp') };
+const HIP = { w: 455, h: 486, mx: 51.4, my: 120.2 };      // 이미지 크기와 그 안의 총구 위치(px)
+const ADS = { size: 1024, lensR: 156.8 };                 // 이미지 크기와 중앙 렌즈 구멍 반지름(px)
+const ZOOM = 2.5;
+const scopeR = () => Math.min(ui.W, ui.H) * .33;
+const scoped = () => S.adsA > .6;
+function drawHipGun(t) {        // t: 조준경으로 넘어가는 진행도 0~1
+  const im = IMG.hip, hS = ui.H * (ui.land ? .58 : .34), sc = hS / HIP.h, wS = HIP.w * sc, x = ui.W * (ui.land ? .86 : 1.02) - wS, y = ui.H - hS;
   const rp = S.reloading ? clamp(1 - (S.reloadEnd - performance.now()) / RELOAD_MS, 0, 1) : 0, dip = Math.sin(Math.PI * rp);
-  // 총 뒤쪽이 화면 오른쪽 아래 밖으로 빠져나가도록 위치를 화면 크기에서 역산한다
-  const X = Math.min(ui.W / 2 - 6, m * .64) * Z0 / fv + Math.sin(S.t * 1.3) * .0015;
-  const Y = -(ui.H / 2 + 24) * Z0 / fv + Math.sin(S.t * 2.1) * .0015 - dip * .1, Zb = Z0 - S.kick * .018, tilt = S.kick * .03 + dip * .22;
-  const P = (x, y, z) => { const d = Zb + z; return [ui.W / 2 + fv * (X + x) / d, ui.H / 2 - fv * (Y + y + z * tilt) / d]; };
-  const quad = (pts, col) => { ctx.beginPath(); pts.forEach((v, i) => { const p = P(v[0], v[1], v[2]); if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.stroke(); };
-  ctx.lineJoin = 'round'; ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.45)';
-  for (const b of GUN) {
-    if (b.tag === 'mag' && rp > .15 && rp < .62) continue;                    // 장전 중에는 탄창이 빠져 있다
-    if (b.tag === 'dot') { const p = P(0, .082, .144), r = P(.018, .082, .144);
-      quad([[-.018,.058,.144],[.018,.058,.144],[.018,.106,.144],[-.018,.106,.144]], 'rgba(150,215,255,.14)');
-      ctx.fillStyle = HOSTILE; ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(1.8, Math.abs(r[0] - p[0]) * .16), 0, TAU); ctx.fill(); }
-    const { x0, x1, y0, y1, z0, z1, col } = b;
-    if (Y + y1 < 0) quad([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]], shade(col, 1));            // 윗면
-    if (X + x0 > 0) quad([[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1]], shade(col, .7));           // 왼쪽 면
-    quad([[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]], shade(col, .48));                          // 뒷면
+  if (im.ok) {
+    ctx.save(); ctx.globalAlpha = 1 - t;
+    ctx.translate(x + wS, y + hS); ctx.rotate(dip * .32 - S.kick * .014);                 // 오른쪽 아래를 축으로 반동·장전 동작
+    ctx.translate(S.kick * 5 - t * wS * .45 + Math.sin(S.t * 1.3) * 1.5, S.kick * 7 + dip * hS * .3 + t * hS * .12 + Math.sin(S.t * 2.1) * 1.5);
+    ctx.drawImage(im, -wS, -hS, wS, hS); ctx.restore();
   }
-  const mz = P(0, 0, .80);
-  if (S.beam > 0) {
-    const g = ctx.createRadialGradient(mz[0], mz[1], 0, mz[0], mz[1], m * .07); g.addColorStop(0, 'rgba(255,236,190,' + S.beam * .9 + ')'); g.addColorStop(1, 'rgba(255,173,31,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(mz[0], mz[1], m * .07, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,226,170,' + S.beam * .8 + ')'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mz[0], mz[1]); ctx.lineTo(ui.W / 2, ui.H / 2); ctx.stroke();
+  if (S.beam > 0 && t < .5) {
+    const mx = x + HIP.mx * sc, my = y + HIP.my * sc, m = Math.min(ui.W, ui.H);
+    const g = ctx.createRadialGradient(mx, my, 0, mx, my, m * .06); g.addColorStop(0, 'rgba(255,236,190,' + S.beam * .9 + ')'); g.addColorStop(1, 'rgba(255,173,31,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(mx, my, m * .06, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,226,170,' + S.beam * .7 + ')'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(ui.W / 2 + S.shotUx, ui.H / 2 + S.shotUy); ctx.stroke();
   }
+}
+function drawReticle(R) {
+  const ln = (x0, y0, x1, y1) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+  ctx.strokeStyle = 'rgba(6,8,10,.9)'; ctx.lineCap = 'butt';
+  ctx.lineWidth = 1.2; ln(-R*.62, 0, -R*.07, 0); ln(R*.07, 0, R*.62, 0); ln(0, R*.07, 0, R*.62);            // 가는 선, 중앙은 비운다
+  ctx.lineWidth = 3.6; ln(-R, 0, -R*.62, 0); ln(R*.62, 0, R, 0); ln(0, R*.62, 0, R);                        // 굵은 바깥 기둥
+  ctx.lineWidth = 1.2;
+  for (let i = 1; i <= 4; i++) { const d = R * .11 * i; ln(-d, -R*.025, -d, R*.025); ln(d, -R*.025, d, R*.025); }   // 좌우 눈금
+  for (let i = 1; i <= 3; i++) { const d = R * .14 * i, w = R * (.07 - .012 * i); ln(-w, d, w, d); }               // 아래쪽 낙차 눈금
+  const head = S.target && S.target.head;
+  ctx.fillStyle = 'rgba(255,59,48,.28)'; ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, TAU); ctx.fill();
+  ctx.fillStyle = head ? '#ffffff' : '#ff3b30'; ctx.beginPath(); ctx.arc(0, 0, 2.3, 0, TAU); ctx.fill();          // 중앙 발광 점
+}
+function drawScope(a) {         // a: 조준경이 자리 잡는 진행도 0~1
+  const R = scopeR(), cx = ui.W / 2, cy = ui.H / 2 - S.kick * 6, im = IMG.ads;
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(cx, cy);
+  const g = ctx.createRadialGradient(0, 0, R * .70, 0, 0, R); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.86, 'rgba(0,0,0,.5)'); g.addColorStop(1, 'rgba(0,0,0,.96)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R + 1, 0, TAU); ctx.fill();          // 렌즈 가장자리 그림자
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.clip(); drawReticle(R); ctx.restore();
+  if (S.target) { ctx.font = '700 14px "Saira Condensed","Arial Narrow","Gothic A1",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = AMBER; ctx.fillText(S.target.e.dist.toFixed(0) + ' m', R * .42, R * .2); }
+  if (im.ok) { const s = R / ADS.lensR * (1.14 - .14 * a), d = ADS.size * s; ctx.drawImage(im, -d / 2, -d / 2, d, d); }
+  else { ctx.lineWidth = R * .34; ctx.strokeStyle = '#101418'; ctx.beginPath(); ctx.arc(0, 0, R * 1.17, 0, TAU); ctx.stroke(); }
+  ctx.restore();
 }
 
 /* ---------- 그리기: 조준점, 화살표, 레이더 ---------- */
@@ -601,7 +618,7 @@ const uiSpace = fn => { ctx.save(); ctx.translate(W/2, H/2); ctx.rotate(rad(ui.r
 function drawArrows() {
   const hw = ui.W/2 - 30, hh = Math.max(60, ui.H/2 - (ui.land ? 100 : 150)), cr = Math.cos(rad(-ui.rot)), sr = Math.sin(rad(-ui.rot));
   for (const e of S.enemies) {
-    if (e.on) continue;
+    if (e.on1) continue;
     const px = e.c[0], py = -e.c[1]; let dx = px*cr - py*sr, dy = px*sr + py*cr; const n = Math.hypot(dx, dy); if (n < 1e-4) { dx = 1; dy = 0; } else { dx /= n; dy /= n; }
     const k = Math.min(hw / Math.max(1e-6, Math.abs(dx)), hh / Math.max(1e-6, Math.abs(dy))), hot = e.charge > 0, s = hot ? 15 : 10;
     ctx.save(); ctx.translate(ui.W/2 + dx*k, ui.H/2 + dy*k); ctx.rotate(Math.atan2(dy, dx));
@@ -620,36 +637,48 @@ function drawRadar() {
     ctx.fillStyle = e.charge > 0 && Math.sin(S.t * 18) > 0 ? '#fff' : HOSTILE; ctx.fill(); }
   ctx.fillStyle = AMBER; ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(4, 4); ctx.lineTo(-4, 4); ctx.closePath(); ctx.fill(); ctx.restore();
 }
-function drawCross() {
-  const on = !!S.target, head = on && S.target.head, r = 13 + S.kick * 6;
+function drawHitInfo() {
   ctx.save(); ctx.translate(ui.W/2, ui.H/2);
-  ctx.strokeStyle = head ? HOSTILE : on ? '#fff' : AMBER; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, 0, 1.8, 0, TAU); ctx.fill();
-  for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(r - 6, 0); ctx.lineTo(r + 7, 0); ctx.stroke(); }
-  if (S.hitMark > 0) { ctx.globalAlpha = S.hitMark; ctx.strokeStyle = S.headMark > .6 ? HOSTILE : '#fff'; ctx.rotate(Math.PI / 4); for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(14, 0); ctx.stroke(); } ctx.rotate(-Math.PI / 4); ctx.globalAlpha = 1; }
-  ctx.font = '700 15px "Saira Condensed","Arial Narrow","Gothic A1",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  if (on) { ctx.fillStyle = head ? HOSTILE : '#fff'; ctx.fillText(S.target.e.dist.toFixed(0) + ' m' + (head ? '  HEAD' : ''), 0, r + 12); }
-  if (S.combo > 1) { ctx.fillStyle = AMBER; ctx.fillText('x' + S.combo, 0, -r - 30); }
-  if (S.reloading) { ctx.fillStyle = AMBER; ctx.fillText('장전 중', 0, r + 32); }
+  if (S.hitMark > 0) { ctx.globalAlpha = S.hitMark; ctx.strokeStyle = S.headMark > .6 ? HOSTILE : '#fff'; ctx.lineWidth = 2.4; ctx.rotate(Math.PI / 4);
+    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(16, 0); ctx.stroke(); } ctx.rotate(-Math.PI / 4); ctx.globalAlpha = 1; }
+  ctx.font = '700 15px "Saira Condensed","Arial Narrow","Gothic A1",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const off = scoped() ? scopeR() + 22 : 54;
+  if (S.combo > 1) { ctx.fillStyle = AMBER; ctx.fillText('x' + S.combo, 0, -off); }
+  if (S.reloading) { ctx.fillStyle = AMBER; ctx.fillText('장전 중', 0, 54); }
   ctx.restore();
 }
-function render() {
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (view.cam) ctx.clearRect(0, 0, W, H); else drawBackdrop();
+function drawWorld() {
+  for (const e of S.enemies) place(e);
   for (const e of S.enemies.slice().sort((a, b) => b.dist - a.dist)) if (e.on) drawSoldier(e);
   for (const b of S.bolts) { const p = proj(b.p); if (!p) continue; const tx = W/2, ty = H/2, a = b.t, a0 = Math.max(0, a - .35);
     ctx.strokeStyle = 'rgba(255,59,92,' + (1 - a * .5) + ')'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(p.x + (tx - p.x)*a0, p.y + (ty - p.y)*a0); ctx.lineTo(p.x + (tx - p.x)*a, p.y + (ty - p.y)*a); ctx.stroke(); }
-  for (const p of S.parts) { const q = proj(p.p); if (!q) continue; const s = clamp(F * .07 / -q.c[2], 1.5, 7); ctx.fillStyle = 'rgba(' + p.col + ',' + (p.life / p.max) + ')'; ctx.fillRect(q.x - s/2, q.y - s/2, s, s); }
+  for (const p of S.parts) { const q = proj(p.p); if (!q) continue; const s = clamp(Fw * .07 / -q.c[2], 1.5, 9); ctx.fillStyle = 'rgba(' + p.col + ',' + (p.life / p.max) + ')'; ctx.fillRect(q.x - s/2, q.y - s/2, s, s); }
   ctx.font = '700 17px "Saira Condensed","Arial Narrow","Gothic A1",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const p of S.pops) { const q = proj(p.p); if (!q) continue; ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(rad(ui.rot)); ctx.fillStyle = 'rgba(255,173,31,' + Math.min(1, p.life * 2) + ')'; ctx.fillText(p.text, 0, 0); ctx.restore(); }
+}
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // 1배 화면
+  Fw = F; if (view.cam) ctx.clearRect(0, 0, W, H); else drawBackdrop();
+  drawWorld(); for (const e of S.enemies) e.on1 = e.on;
   if (S.phase !== 'play') return;
+  // 조준경 안: 같은 장면을 원 안에만 확대해서 다시 그린다 (카메라 영상도 확대)
+  const k = S.adsA, a = Math.max(0, (k - .6) / .4);
+  if (a > 0) {
+    const R = scopeR(), kk = S.kick * 6, cx = W/2 + kk * Math.sin(rad(ui.rot)), cy = H/2 - kk * Math.cos(rad(ui.rot));
+    ctx.fillStyle = 'rgba(0,0,0,' + (.5 * a) + ')'; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip(); Fw = F * ZOOM;
+    if (view.cam && video.videoWidth) { const s = Math.max(W / video.videoWidth, H / video.videoHeight) * ZOOM, dw = video.videoWidth * s, dh = video.videoHeight * s; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); try { ctx.drawImage(video, W/2 - dw/2, H/2 - dh/2, dw, dh); } catch (e) {} }
+    else drawBackdrop();
+    drawWorld(); ctx.restore(); Fw = F;
+  }
   if (S.hurt > 0) {
     const g = ctx.createRadialGradient(W/2, H/2, Math.min(W, H) * .25, W/2, H/2, Math.hypot(W, H) * .55);
     g.addColorStop(0, 'rgba(255,59,92,0)'); g.addColorStop(1, 'rgba(255,59,92,' + (.6 * S.hurt) + ')'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    if (S.hurtV) { const c = qrot(qInv, S.hurtV), a = Math.atan2(-c[1], c[0]); ctx.strokeStyle = 'rgba(255,59,92,' + S.hurt + ')'; ctx.lineWidth = 6;
-      ctx.beginPath(); ctx.arc(W/2, H/2, Math.min(W, H) * .3, a - .45, a + .45); ctx.stroke(); }
+    if (S.hurtV) { const c = qrot(qInv, S.hurtV), an = Math.atan2(-c[1], c[0]); ctx.strokeStyle = 'rgba(255,59,92,' + S.hurt + ')'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(W/2, H/2, Math.min(W, H) * .3, an - .45, an + .45); ctx.stroke(); }
   }
-  uiSpace(() => { drawGun(); drawArrows(); drawCross(); });
+  uiSpace(() => { if (a > 0) drawScope(a); else drawHipGun(k / .6); drawArrows(); drawHitInfo(); });
   drawRadar();
 }
 
@@ -727,6 +756,7 @@ async function begin() {
 let look = null;
 cv.addEventListener('pointerdown', e => {
   if (S.phase !== 'play') return; e.preventDefault();
+  if (e.button === 2) { toggleAds(); return; }           // 마우스 오른쪽 버튼: 조준
   if (view.mode === 'gyro') { fire(); return; }
   look = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
@@ -735,7 +765,8 @@ cv.addEventListener('pointermove', e => {
   if (!look || e.pointerId !== look.id) return;
   const px = e.clientX - look.x, py = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(px) + Math.abs(py);
   const cr = Math.cos(rad(-ui.rot)), sr = Math.sin(rad(-ui.rot)), dx = px*cr - py*sr, dy = px*sr + py*cr;     // 페이지 좌표의 이동량을 UI 방향으로 돌린다
-  view.az = wrap(view.az - dx / F * DRAG_SENS); view.pitch = clamp(view.pitch + dy / F * DRAG_SENS, rad(-70), rad(80)); setDragQ();
+  const sens = DRAG_SENS / (scoped() ? ZOOM : 1);          // 조준경 안에서는 배율만큼 천천히 움직인다
+  view.az = wrap(view.az - dx / F * sens); view.pitch = clamp(view.pitch + dy / F * sens, rad(-70), rad(80)); setDragQ();
 });
 const endLook = e => { if (!look || e.pointerId !== look.id) return; if (e.type === 'pointerup' && look.moved < 12 && performance.now() - look.t < 350) fire(); look = null; };
 cv.addEventListener('pointerup', endLook); cv.addEventListener('pointercancel', endLook);
@@ -744,6 +775,7 @@ fb.addEventListener('pointerdown', e => { e.preventDefault(); try { fb.setPointe
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) fb.addEventListener(t, () => { S.holding = false; });
 fb.addEventListener('click', e => { if (e.detail === 0) fire(); });       // 키보드로 누른 경우
 $('reloadBtn').addEventListener('click', reload);
+$('adsBtn').addEventListener('click', () => toggleAds());
 $('pauseBtn').addEventListener('click', pause); $('resumeBtn').addEventListener('click', resume);
 $('exitBtn').addEventListener('click', exitToMenu); $('overExitBtn').addEventListener('click', exitToMenu);
 $('orientBtn').addEventListener('click', cycleOrient); $('orientBtn2').addEventListener('click', cycleOrient);
@@ -755,6 +787,7 @@ window.addEventListener('keydown', e => {
   if (S.phase !== 'play') return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) fire(); S.holding = true; }
   else if (e.code === 'KeyR') reload();
+  else if (e.code === 'KeyF' && !e.repeat) toggleAds();
   else if (view.mode === 'drag' && e.code.startsWith('Arrow')) {
     e.preventDefault(); const s = rad(4);
     if (e.code === 'ArrowLeft') view.az = wrap(view.az - s); else if (e.code === 'ArrowRight') view.az = wrap(view.az + s);
@@ -777,7 +810,7 @@ function boot(d) {
   if (d && typeof d.best === 'number') S.best = Math.max(S.best, d.best);
   resize(); envNote(); setSnd(); setOrient(); demoScene(); setDragQ(); requestAnimationFrame(frame);
 }
-window.__game = { S, view, ui, TYPES, addEnemy, place, fire, pause, resume, exitToMenu, setOrient };
+window.__game = { S, view, ui, TYPES, addEnemy, place, fire, pause, resume, exitToMenu, setOrient, toggleAds, IMG };
 const hot = window.claude && window.claude.hot;
 try { if (hot && hot.snapshot) hot.snapshot(() => ({ best: S.best })); } catch (e) {}
 if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
