@@ -1793,7 +1793,8 @@
             $('launch').hidden = !info.host;
             $('launch').disabled = !allReady;
             $('waitNote').textContent = !info.host
-              ? '방장이 시작하면 함께 입장합니다.'
+              ? (info.local ? '같은 브라우저의 다른 탭에 연결됐습니다. ' : 'WebRTC로 연결됐습니다. ') +
+                '방장이 시작하면 함께 입장합니다.'
               : info.roster.length < 2
                 ? '친구에게 초대 코드를 알려 주세요. 2명부터 시작할 수 있습니다.'
                 : !allReady

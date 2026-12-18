@@ -246,6 +246,100 @@
     return { step, input, remove };
   };
 
+  // A guest gets a fresh opaque endpoint without an extra HTTP round trip.
+  function endpoint() {
+    return (
+      'cfp-' +
+      Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+    );
+  }
+  function networkOptions() {
+    const config = globalThis.peerjs?.util?.defaultConfig;
+    if (!config?.iceServers) return { secure: true, debug: 0 };
+    // Try the same relay endpoints on TCP as well as the default UDP.
+    const iceServers = config.iceServers.map((server) => {
+      const urls = [server.urls].flat();
+      const tcp = urls
+        .filter((url) => url.startsWith('turn:') && !url.includes('?'))
+        .map((url) => url + '?transport=tcp');
+      return { ...server, urls: [...urls, ...tcp] };
+    });
+    return { secure: true, debug: 0, config: { ...config, iceServers } };
+  }
+
+  // Some browsers cannot negotiate a loopback ICE route. Only a tab within
+  // the same origin and browser profile can answer this local discovery.
+  function tabBridge(room, host, id, me, handlers) {
+    if (typeof window === 'undefined' || !window.BroadcastChannel) return null;
+    let bus;
+    try {
+      bus = new BroadcastChannel('camfight.v4.' + room);
+    } catch (_) {
+      return null;
+    }
+    const ports = new Map();
+    let closed = false;
+    const from = host ? 'host' : id;
+    function post(to, kind, data) {
+      if (!closed) bus.postMessage({ from, to, kind, data });
+    }
+    function makePort(remote, nickname) {
+      const listeners = new Map();
+      function drop() {
+        if (!ports.delete(remote)) return;
+        port.open = false;
+        listeners.get('close')?.();
+      }
+      const port = {
+        open: true,
+        local: true,
+        label: 'camfight-v4',
+        metadata: { nickname },
+        on(type, fn) {
+          listeners.set(type, fn);
+        },
+        send(data) {
+          if (port.open) post(remote, 'data', data);
+        },
+        close() {
+          if (port.open) post(remote, 'close');
+          drop();
+        },
+        deliver(packet) {
+          listeners.get('data')?.(packet);
+        },
+        drop,
+      };
+      ports.set(remote, port);
+      return port;
+    }
+    bus.onmessage = ({ data: m }) => {
+      if (!m || closed || m.to !== from || typeof m.from !== 'string') return;
+      if (host) {
+        if (m.kind === 'probe' && handlers.available()) post(m.from, 'present');
+        if (m.kind === 'join' && handlers.available() && !ports.has(m.from)) {
+          handlers.accept(makePort(m.from, safeName(m.data)));
+        }
+      } else if (m.from === 'host' && m.kind === 'present' && !ports.has('host') && handlers.available()) {
+        const port = makePort('host', me);
+        handlers.attach(port);
+        post('host', 'join', me);
+      }
+      const port = ports.get(m.from);
+      if (m.kind === 'close') port?.drop();
+      if (m.kind === 'data') port?.deliver(m.data);
+    };
+    return {
+      probe: () => post('host', 'probe'),
+      close() {
+        if (closed) return;
+        for (const port of ports.values()) port.close();
+        closed = true;
+        bus.close();
+      },
+    };
+  }
+
   // Star topology. One reliable data channel per guest and no shared lobby directory.
   function connect({ name, code, events, options }) {
     const host = !code,
@@ -253,8 +347,8 @@
       prefix = 'camfight-v4-';
     const me = safeName(name);
     if (!me || !validCode(room)) throw Error('닉네임과 초대 코드를 확인하세요.');
-    const id = host ? prefix + room : undefined;
-    const peer = new Peer(id, options || { secure: true, debug: 0 });
+    const id = host ? prefix + room : endpoint();
+    const peer = new Peer(id, options || networkOptions());
     let own = host ? 0 : null,
       leader = null,
       closed = false,
@@ -269,6 +363,22 @@
     const guests = new Map();
     // Signaling can open again while the existing data channel is still alive.
     const knownConnections = new WeakSet();
+    const bridge = tabBridge(room, host, id, me, {
+      available: () => !closed && (host ? ready : !ready),
+      accept,
+      attach(port) {
+        const direct = leader;
+        attachGuest(port);
+        direct?.close();
+        peer.destroy();
+      },
+    });
+    const probeTimer =
+      !host && bridge
+        ? setTimeout(() => {
+            if (!closed && !ready) bridge.probe();
+          }, 9000)
+        : null;
     const send = (conn, pkt) => {
       if (conn?.open) {
         try {
@@ -282,6 +392,8 @@
       if (closed) return;
       closed = true;
       clearTimeout(timeout);
+      clearTimeout(probeTimer);
+      bridge?.close();
       clearInterval(watch);
       clearInterval(tick);
       peer.destroy();
@@ -294,8 +406,11 @@
       events.error(msg);
     }
     const timeout = setTimeout(
-      () => fail('연결 시간이 초과됐습니다. 방 코드와 네트워크를 확인하세요.'),
-      15000
+      () =>
+        fail(
+          '연결 시간이 초과됐습니다. 방장 화면이 켜져 있는지 확인한 후 Wi-Fi 또는 모바일 데이터로 전환해 다시 시도하세요.'
+        ),
+      25000
     );
     function publishRoster() {
       if (closed || game) return;
@@ -304,7 +419,7 @@
         clearTimeout(timeout);
       }
       if (host) for (const [id, g] of guests) send(g.conn, { type: 'roster', roster, own: id });
-      lastRoster = { host, room, own, roster };
+      lastRoster = { host, room, own, roster, local: !!leader?.local };
       events.room(lastRoster);
     }
     function remove(id) {
@@ -382,22 +497,33 @@
       if (conn.open) accept(conn);
       else conn.once('open', () => accept(conn));
     });
-    peer.once('open', () => {
-      if (closed) return;
-      if (host) return publishRoster();
-      leader = peer.connect(prefix + room, {
-        label: 'camfight-v4',
-        metadata: { nickname: me },
-        serialization: 'json',
-        reliable: true,
+    function attachGuest(conn) {
+      if (!conn) return fail('방에 연결할 수 없습니다.');
+      leader = conn;
+      conn.on('data', (m) => {
+        if (leader === conn) receive(m);
       });
-      if (!leader) return fail('방에 연결할 수 없습니다.');
-      leader.on('data', receive);
-      leader.on('close', () => fail('방장이 나가거나 연결이 끊겼습니다.'));
-      leader.on('error', () => fail('방과의 연결이 끊겼습니다.'));
+      conn.on('close', () => {
+        if (leader === conn) fail('방장이 나가거나 연결이 끊겼습니다.');
+      });
+      conn.on('error', () => {
+        if (leader === conn) fail('방과의 연결이 끊겼습니다.');
+      });
+    }
+    peer.once('open', () => {
+      if (closed || leader?.local) return;
+      if (host) return publishRoster();
+      attachGuest(
+        peer.connect(prefix + room, {
+          label: 'camfight-v4',
+          metadata: { nickname: me },
+          serialization: 'json',
+          reliable: true,
+        })
+      );
     });
     peer.on('error', (e) => {
-      if (closed) return;
+      if (closed || leader?.local) return;
       if (e.type === 'peer-unavailable' && !host)
         return fail('열려 있는 방을 찾지 못했습니다. 코드를 확인하세요.');
       if (e.type === 'unavailable-id') return fail('방 코드가 중복되었습니다. 다시 만들어 주세요.');
@@ -405,7 +531,7 @@
       fail('서버에 연결할 수 없습니다. 인터넷을 확인하고 다시 시도하세요.');
     });
     peer.on('disconnected', () => {
-      if (!closed && !peer.destroyed)
+      if (!closed && !leader?.local && !peer.destroyed)
         try {
           peer.reconnect();
         } catch (_) {
