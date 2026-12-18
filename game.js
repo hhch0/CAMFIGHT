@@ -380,6 +380,8 @@
     person: null,
     aimZone: null,
     tagFlash: 0,
+    tag: false,
+    rival: '',
   };
   let sensitivity = 100,
     soloCamera = false,
@@ -398,6 +400,7 @@
     openPanel = '',
     startFocus = null,
     lastCountdown = 0,
+    tagLoad = null,
     sway = 0,
     prevAz = 0;
   const keys = new Set(),
@@ -555,6 +558,8 @@
       person: null,
       aimZone: null,
       tagFlash: 0,
+      tag: false,
+      rival: '',
     });
     $('adsBtn').classList.remove('on');
     $('adsBtn').setAttribute('aria-pressed', 'false');
@@ -648,6 +653,8 @@
     }
     session++;
     online = false;
+    tagLoad = null;
+    Tracker.stop();
     resetControls();
     S.phase = 'menu';
     S.holding = false;
@@ -819,6 +826,10 @@
       banner('제압', '표적 체력을 다시 채웁니다');
     }
   }
+  function aimZoneNow() {
+    const sp = personShapes();
+    return sp ? Tracker.zone(sp, W / 2, H / 2, aimPad(sp)) : null;
+  }
   function trackUpdate(dt) {
     Tracker.setRotation(ui.rot);
     S.person = personShapes();
@@ -839,19 +850,21 @@
       line = hot ? '#ff4b39' : 'rgba(239,233,220,.92)',
       fill = hot ? 'rgba(255,75,57,.12)' : 'rgba(239,233,220,.08)';
     ctx.save();
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = fill;
-    for (const s of [sp.torso, ...sp.limbs]) {
-      ctx.lineWidth = s.r * 2;
+    if (!S.tag) {
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = fill;
+      for (const s of [sp.torso, ...sp.limbs]) {
+        ctx.lineWidth = s.r * 2;
+        ctx.beginPath();
+        ctx.moveTo(s.ax, s.ay);
+        ctx.lineTo(s.bx, s.by);
+        ctx.stroke();
+      }
+      ctx.fillStyle = fill;
       ctx.beginPath();
-      ctx.moveTo(s.ax, s.ay);
-      ctx.lineTo(s.bx, s.by);
-      ctx.stroke();
+      ctx.arc(sp.head.x, sp.head.y, sp.head.r, 0, TAU);
+      ctx.fill();
     }
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.arc(sp.head.x, sp.head.y, sp.head.r, 0, TAU);
-    ctx.fill();
     ctx.lineCap = 'butt';
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = line;
@@ -884,7 +897,11 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const text =
-      '사람 · 약 ' + (dist < 10 ? dist.toFixed(1) : Math.round(dist)) + ' m' + (hot ? ' · ' + TAG_NAME[S.aimZone] : '');
+      (S.tag ? S.rival || '상대' : '사람') +
+      ' · 약 ' +
+      (dist < 10 ? dist.toFixed(1) : Math.round(dist)) +
+      ' m' +
+      (hot ? ' · ' + TAG_NAME[S.aimZone] : '');
     const w = ctx.measureText(text).width + 14;
     ctx.fillStyle = 'rgba(8,12,16,.74)';
     ctx.fillRect(-w / 2, -11, w, 22);
@@ -898,7 +915,7 @@
     ctx.textBaseline = 'middle';
     ctx.font = '700 15px Barlow,"Arial Narrow","Malgun Gothic",sans-serif';
     if (!S.person) {
-      const text = '사람을 찾는 중',
+      const text = S.tag ? '상대를 찾는 중' : '사람을 찾는 중',
         w = ctx.measureText(text).width + 18;
       ctx.fillStyle = 'rgba(8,12,16,.74)';
       ctx.fillRect(ui.W / 2 - w / 2, ui.H * 0.24 - 13, w, 26);
@@ -921,11 +938,11 @@
       ctx.rotate(-Math.PI / 4);
     }
     ctx.font = '700 17px Barlow,"Arial Narrow","Malgun Gothic",sans-serif';
-    for (const t of S.tags) {
+    S.tags.forEach((t, i) => {
       ctx.globalAlpha = Math.min(1, t.life * 3);
       ctx.fillStyle = t.miss ? 'rgba(239,233,220,.8)' : AMBER;
-      ctx.fillText(t.text, 0, -46 - (1 - t.life) * 30);
-    }
+      ctx.fillText(t.text, 0, -46 - (S.tags.length - 1 - i) * 21 - (1 - t.life) * 8);
+    });
     ctx.restore();
   }
 
@@ -944,6 +961,7 @@
     prevAz = viewDir().az;
     sway += (clamp(-turn * 0.095, -0.012, 0.012) - sway) * Math.min(1, dt * 14);
     S.adsA = clamp(S.adsA + ((S.ads && !S.reloading && S.phase === 'play' ? 1 : -1) * dt) / 0.16, 0, 1);
+    if (S.tag && S.phase === 'play') trackUpdate(dt);
     if (online) {
       for (const e of S.enemies) {
         const l = Math.min(1, dt * 23);
@@ -1128,7 +1146,7 @@
         ctx.restore();
       }
     ctx.restore();
-    if (online && match) drawZone();
+    if (online && match && !match.tag) drawZone();
     const vignette = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, extent);
     vignette.addColorStop(0.4, '#02081400');
     vignette.addColorStop(1, '#0208147a');
@@ -1395,7 +1413,7 @@
     ctx.closePath();
     ctx.fillStyle = 'rgba(255,103,49,.2)';
     ctx.fill();
-    if (online && match) {
+    if (online && match && !match.tag) {
       const me = match.players.find((p) => p.id === localId),
         sc = (R - 5) / 31;
       const cos = Math.cos(vd.az),
@@ -1472,7 +1490,7 @@
     const items = S.enemies.filter((e) => e.on);
     if (online && match) {
       const me = match.players.find((q) => q.id === localId);
-      for (const c of FieldArena.cover) {
+      for (const c of match.tag ? [] : FieldArena.cover) {
         const dx = c.x - me.x,
           dz = c.z - me.z;
         items.push({ ...c, dx, dz, dist: Math.hypot(dx, dz), obstacle: true });
@@ -1521,11 +1539,11 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     if (view.cam) {
       ctx.clearRect(0, 0, W, H);
-      if (online && match) drawZone();
+      if (online && match && !match.tag) drawZone();
     } else drawBackdrop();
     drawWorld();
     if (S.phase !== 'play') return;
-    if (S.track) drawTrack();
+    if (S.track || (S.tag && S.hp)) drawTrack();
     if (!online || S.hp) uiSpace(drawWeapon);
     if (S.hurt > 0) {
       const g = ctx.createRadialGradient(
@@ -1553,7 +1571,7 @@
     uiSpace(() => {
       drawArrows();
       drawHitInfo();
-      if (S.track) drawTrackUi();
+      if (S.track || (S.tag && S.hp)) drawTrackUi();
     });
     drawRadar();
   }
@@ -1569,8 +1587,11 @@
   function hud() {
     if (S.phase !== 'play') return;
     setText('hpNum', String(S.hp));
-    setText('waveNum', String(online ? S.alive : S.track ? S.dummy : S.wave));
-    setText('scoreNum', S.track ? S.hits + '/' + S.shots : (online ? S.kills : S.score).toLocaleString('ko-KR'));
+    setText('waveNum', String(S.tag ? S.dummy : online ? S.alive : S.track ? S.dummy : S.wave));
+    setText(
+      'scoreNum',
+      S.track || S.tag ? S.hits + '/' + S.shots : (online ? S.kills : S.score).toLocaleString('ko-KR')
+    );
     if (S.track) setText('modeChip', 'AR  ·  사람 인식  ·  초당 ' + Math.round(Tracker.rate) + '회');
     setText('ammoNum', String(S.ammo));
     if (hudCache.hpW !== S.hp) {
@@ -1892,6 +1913,7 @@
       connection = FieldArena.connect({
         name,
         code,
+        cam: view.cam,
         events: {
           room(info) {
             roomInfo = info;
@@ -1911,14 +1933,47 @@
                 document.querySelector('#partyBtn svg').cloneNode(true),
                 document.createTextNode(p.name + (p.id === info.own ? ' (나)' : ''))
               );
-              flag.textContent = !p.ready ? '결과 확인 중' : p.id === 0 ? '방장' : '준비 완료';
+              flag.textContent =
+                (!p.ready ? '결과 확인 중' : p.id === 0 ? '방장' : '준비 완료') +
+                (p.cam ? ' · AR' : '') +
+                (info.tag && p.cam ? (p.trk ? ' · 인식 준비됨' : ' · 인식 준비 중') : '');
               item.querySelector('use').setAttribute('href', '#person');
               item.append(flag);
               $('players').append(item);
             }
             const allReady = info.roster.length > 1 && info.roster.every((p) => p.ready);
+            // 실제 사람 판정은 두 명이 모두 카메라로 들어왔을 때만 켤 수 있다.
+            const tagOk = info.roster.length === 2 && info.roster.every((p) => p.cam),
+              tagOn = !!info.tag && tagOk,
+              tagSet = !tagOn || info.roster.every((p) => p.trk);
+            // 판정이 켜지면 각자 인식 모델(약 12MB)을 미리 받아 두고, 끝나면 방에 알린다.
+            if (tagOn && view.cam && connection && tagLoad !== connection) {
+              const mine = (tagLoad = connection);
+              Tracker.load().then(
+                () => {
+                  if (connection === mine) mine.caps({ cam: true, trk: true });
+                },
+                () => {
+                  if (tagLoad === mine) tagLoad = null;
+                  if (connection === mine) toast('사람 인식 모델을 불러오지 못했습니다. 연결을 확인하고 판정을 다시 켜 주세요.');
+                }
+              );
+            }
+            $('tagBtn').hidden = !info.host;
+            $('tagBtn').disabled = !tagOk;
+            $('tagBtn').setAttribute('aria-pressed', String(tagOn));
+            $('tagBtn').textContent = '실제 사람 판정 ' + (tagOn ? '켜짐' : '꺼짐');
+            $('tagBtn').onclick = () => connection?.mode(!info.tag);
+            $('tagNote').textContent = tagOn
+              ? (tagSet ? '' : '사람 인식 모델을 받는 중입니다(처음 한 번, 약 12MB). 두 명 모두 준비되면 시작할 수 있습니다. ') +
+                '카메라에 잡힌 실제 상대를 맞혀야 피해가 들어갑니다. 가상 캐릭터와 안전 구역은 없고 3분 안에 승부를 냅니다. 서로 보이는 넓은 곳에서, 뛰지 말고 주변을 살피며 하세요.'
+              : info.host
+                ? tagOk
+                  ? '켜면 가상 캐릭터 대신 카메라에 보이는 실제 상대를 맞혀야 합니다.'
+                  : '실제 사람 판정은 두 명이 모두 AR 카메라로 들어왔을 때만 켤 수 있습니다.'
+                : '';
             $('launch').hidden = !info.host;
-            $('launch').disabled = !allReady;
+            $('launch').disabled = !allReady || !tagSet;
             $('waitNote').textContent = !info.host
               ? (info.local ? '같은 브라우저의 다른 탭에 연결됐습니다. ' : 'WebRTC로 연결됐습니다. ') +
                 '방장이 시작하면 함께 입장합니다.'
@@ -1981,6 +2036,7 @@
       y: playing ? Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + stick.y : 0,
       ...viewDir(),
       ads: sightUp(),
+      zone: playing && S.tag ? aimZoneNow() : null,
       fire: playing && S.holding,
       tap: playing && tap,
       reload: playing && requestReload,
@@ -1999,6 +2055,14 @@
         heading = qEulerYXZ(0, wrap(viewDir().az - me.az), 0);
       }
       startGame(true);
+      S.tag = !!data.tag;
+      if (S.tag) {
+        S.rival = data.players.find((p) => p.id !== id)?.name || '';
+        $('waveLabel').textContent = 'TARGET';
+        $('scoreTitle').textContent = 'HITS';
+        if (view.cam) Tracker.start(video).catch(() => toast('사람 인식 모델을 불러오지 못했습니다. 이 판에서는 명중을 판정할 수 없습니다.'));
+        else toast('카메라가 없어 이 판에서는 명중을 판정할 수 없습니다.');
+      }
       if (view.mode === 'drag') {
         view.az = wrap(me.az);
         view.pitch = -0.025;
@@ -2019,7 +2083,22 @@
     if (me.hits > S.hits) {
       if (me.head) sfx.head();
       else sfx.hit();
+      if (S.tag) {
+        // 방장이 인정한 명중만 표시한다. 깎인 체력으로 부위를 되짚는다.
+        const foe = data.players.find((p) => p.id !== id),
+          was = old?.players.find((p) => p.id === foe?.id),
+          lost = was && foe ? was.hp - foe.hp : 0;
+        S.tagFlash = 1;
+        vib(20);
+        if (S.tags.length > 5) S.tags.shift();
+        S.tags.push({ text: (me.head ? '헤드샷' : '명중') + (lost > 0 ? '  -' + lost : ''), life: 0.9 });
+      }
     }
+    else if (S.tag && me.shots > S.shots) {
+      if (S.tags.length > 5) S.tags.shift();
+      S.tags.push({ text: S.person ? '빗나감' : '상대 없음', life: 0.7, miss: true });
+    }
+    if (S.tag) S.dummy = data.players.find((p) => p.id !== id)?.hp ?? 0;
     if (me.kills > S.kills) {
       sfx.kill();
       toast('상대 탈락 · ' + me.kills + '킬');
@@ -2030,7 +2109,7 @@
       sfx.hurt();
       vib(45);
       const from = data.players.find((p) => p.id === me.attacker);
-      S.hurtV = from ? [from.x - me.x, 0, from.z - me.z] : null;
+      S.hurtV = from && !data.tag ? [from.x - me.x, 0, from.z - me.z] : null;
       if (!me.hp) {
         resetControls();
         S.ads = false;
@@ -2048,12 +2127,12 @@
       reloadEnd: performance.now() + me.reload,
       alive: data.players.filter((p) => p.hp > 0).length,
     });
-    $('stick').hidden = !me.hp;
+    $('stick').hidden = !me.hp || !!data.tag;
     document.querySelector('.bottom').hidden = !me.hp;
     const prev = S.enemies;
     S.enemies = [];
     for (const p of data.players) {
-      if (p.id === id || p.hp <= 0) continue;
+      if (p.id === id || p.hp <= 0 || data.tag) continue;
       const dx = p.x - me.x,
         dz = p.z - me.z,
         az = Math.atan2(dx, -dz),
@@ -2072,17 +2151,24 @@
     const count = Math.max(0, Math.ceil(-data.elapsed));
     if (count !== lastCountdown) {
       lastCountdown = count;
-      banner(count ? String(count) : 'GO', count ? '잠시 후 대전이 시작됩니다.' : '마지막까지 생존하세요');
+      banner(
+        count ? String(count) : 'GO',
+        count ? '잠시 후 대전이 시작됩니다.' : data.tag ? '카메라로 상대를 찾아 맞히세요' : '마지막까지 생존하세요'
+      );
       sfx.wave();
     }
-    const outside = Math.hypot(me.x, me.z) > data.radius;
-    $('zone').classList.toggle('danger', outside && me.hp > 0);
+    const outside = !data.tag && Math.hypot(me.x, me.z) > data.radius,
+      left = Math.ceil(data.left || 0);
+    $('zone').classList.toggle('danger', (outside || (data.tag && left <= 30)) && me.hp > 0);
     $('zone').textContent = !me.hp
       ? '관전 중'
-      : outside
-        ? '안전 구역으로 이동'
-        : '안전 구역  ' + Math.ceil(data.radius) + ' m';
+      : data.tag
+        ? '남은 시간  ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0')
+        : outside
+          ? '안전 구역으로 이동'
+          : '안전 구역  ' + Math.ceil(data.radius) + ' m';
     if (!data.finished) return;
+    Tracker.stop();
     resetControls();
     S.phase = 'over';
     games++;

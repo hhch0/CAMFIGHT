@@ -9,7 +9,7 @@
     <link rel="icon" type="image/svg+xml" href="assets/cf.svg" />
     <link rel="preload" as="image" href="assets/field.webp" />
 
-    <link rel="stylesheet" href="field.css?v=5.2" />
+    <link rel="stylesheet" href="field.css?v=5.3" />
   </head>
   <body>
     <svg
@@ -161,6 +161,8 @@
               </div>
               <div class="seats">참가자 <b id="seatCount"></b></div>
               <ol id="players"></ol>
+              <button id="tagBtn" class="alt" aria-pressed="false" hidden>실제 사람 판정 꺼짐</button>
+              <p id="tagNote" class="fine"></p>
               <button id="launch" class="go">대전 시작</button>
               <button class="alt" id="leave">방 나가기</button>
               <div id="waitBlock" class="fine">
@@ -289,8 +291,8 @@
     <script src="vendor/rig-core.min.js"></script>
     <script src="vendor/peerjs.min.js"></script>
     <script src="weapon.js?v=5.1"></script>
-    <script src="arena.js?v=5"></script>
+    <script src="arena.js?v=5.3"></script>
     <script src="tracker.js?v=5.2"></script>
-    <script src="game.js?v=5.2"></script>
+    <script src="game.js?v=5.3"></script>
   </body>
 </html>

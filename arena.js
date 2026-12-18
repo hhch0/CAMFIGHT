@@ -53,7 +53,12 @@
       return null;
     return { d, head, x: Math.sin(az) * d, y: height - eye, z: -Math.cos(az) * d };
   }
-  const createSimulation = (roster, now) => {
+  // 실제 사람 판정(1대1): 쏜 사람의 기기가 카메라로 상대를 인식해 맞은 부위를 알리고, 방장은 그 값으로 피해를 준다.
+  // 가상 위치와 안전 구역은 쓰지 않는다. 제한 시간이 지나면 체력이 많은 쪽이 이긴다.
+  const zones = { head: 38, body: 17, limb: 11 },
+    tagLimit = 180;
+  const createSimulation = (roster, now, options = {}) => {
+    const tag = !!options.tag && roster.length === 2;
     const start = now + 3000;
     let previous = start,
       finished = false,
@@ -99,13 +104,15 @@
       if (!p?.hp || !c || typeof c !== 'object' || finished) return;
       p.az = clamp(c.az, -Math.PI, Math.PI);
       p.el = clamp(c.el, -Math.PI / 2, Math.PI / 2);
+      const zone = tag && Object.hasOwn(zones, c.zone) ? c.zone : null;
       p.cmd = {
         x: clamp(c.x, -1, 1),
         y: clamp(c.y, -1, 1),
         ads: !!c.ads,
         fire: !!c.fire,
+        zone,
         // A later movement packet in this tick must not redirect a tap.
-        tap: p.cmd?.tap || (c.tap ? { az: p.az, el: p.el } : null),
+        tap: p.cmd?.tap || (c.tap ? { az: p.az, el: p.el, zone } : null),
         reload: !!c.reload || !!p.cmd?.reload,
       };
       p.seen = time;
@@ -119,6 +126,16 @@
       p.shots++;
       p.ammo--;
       if (!p.ammo) p.reloadEnd = t + reloadTime;
+      if (tag) {
+        const zone = (p.cmd.tap || p.cmd).zone,
+          rival = live().find((e) => e !== p);
+        if (zone && rival) {
+          p.hits++;
+          p.lastHead = zone === 'head';
+          damage(rival, zones[zone], p);
+        }
+        return;
+      }
       for (const e of live()) {
         if (e === p) continue;
         const hit = intersect(e.x - p.x, e.z - p.z, az, el);
@@ -138,7 +155,15 @@
         elapsed = (now - start) / 1000;
       previous = Math.max(start, now);
       if (!finished && elapsed >= 0) {
-        radius = Math.max(0, range - Math.max(0, elapsed - 12) * 0.245);
+        radius = tag ? range : Math.max(0, range - Math.max(0, elapsed - 12) * 0.245);
+        if (tag && elapsed >= tagLimit) {
+          // 시간 종료: 체력이 적은 쪽이 진다. 같으면 둘 다 탈락해 무승부가 된다.
+          const [a, b] = units,
+            ha = a.hp,
+            hb = b.hp;
+          if (ha <= hb) damage(a, 100, null);
+          if (hb <= ha) damage(b, 100, null);
+        }
         for (const p of live()) {
           const cmd = p.cmd;
           if (p.reloadEnd && now >= p.reloadEnd) {
@@ -149,6 +174,7 @@
             p.cmd = null;
             continue;
           }
+          if (tag) continue; // 실제로 걸어서 움직인다
           const speed = ((cmd.ads ? 2.2 : 4.2) * dt) / Math.max(1, Math.hypot(cmd.x, cmd.y));
           const s = Math.sin(p.az),
             c = Math.cos(p.az);
@@ -196,7 +222,7 @@
             if ((cmd.fire || cmd.tap) && !p.reloadEnd && p.ammo > 0 && now >= p.nextShot) shoot(p, now);
             cmd.tap = cmd.reload = false;
           }
-          if ((radius <= 0 || Math.hypot(p.x, p.z) > radius) && now >= p.damageAt) {
+          if (!tag && (radius <= 0 || Math.hypot(p.x, p.z) > radius) && now >= p.damageAt) {
             damage(p, radius <= 0 ? 25 : 8, null);
             p.damageAt = now + 500;
           }
@@ -216,6 +242,8 @@
       }
       return {
         type: 'state',
+        tag,
+        left: tag ? Math.max(0, tagLimit - Math.max(0, elapsed)) : 0,
         radius,
         elapsed,
         finished,
@@ -340,7 +368,7 @@
   }
 
   // Star topology. One reliable data channel per guest and no shared lobby directory.
-  function connect({ name, code, events, options }) {
+  function connect({ name, code, events, options, cam }) {
     const host = !code,
       room = code || makeCode(),
       prefix = 'camfight-v4-';
@@ -355,8 +383,12 @@
       tick = null,
       cycle = 0,
       nextId = 1;
-    let roster = host ? [{ id: 0, name: me, ready: true }] : [],
-      ready = false;
+    let roster = host ? [{ id: 0, name: me, ready: true, cam: !!cam, trk: false }] : [],
+      ready = false,
+      tagMode = false,
+      capsSent = false,
+      mine = { cam: !!cam, trk: false };
+    const tagReady = () => tagMode && roster.length === 2 && roster.every((p) => p.cam);
     let lastSeen = performance.now(),
       lastRoster = null;
     const guests = new Map();
@@ -417,8 +449,8 @@
         ready = true;
         clearTimeout(timeout);
       }
-      if (host) for (const [id, g] of guests) send(g.conn, { type: 'roster', roster, own: id });
-      lastRoster = { host, room, own, roster, local: !!leader?.local };
+      if (host) for (const [id, g] of guests) send(g.conn, { type: 'roster', roster, own: id, tag: tagMode });
+      lastRoster = { host, room, own, roster, local: !!leader?.local, tag: tagMode };
       events.room(lastRoster);
     }
     function remove(id) {
@@ -444,7 +476,7 @@
       const id = nextId++,
         g = { conn, seen: performance.now() };
       guests.set(id, g);
-      roster.push({ id, name, ready: true });
+      roster.push({ id, name, ready: true, cam: false, trk: false });
       conn.on('close', () => remove(id));
       conn.on('error', () => remove(id));
       conn.on('data', (c) => {
@@ -453,6 +485,12 @@
         if (c.type === 'cmd' && game && c.round === cycle) game.input(id, c, g.seen);
         if (c.type === 'ready' && !game) {
           roster.find((p) => p.id === id).ready = true;
+          publishRoster();
+        }
+        if (c.type === 'caps' && !game) {
+          const p = roster.find((p) => p.id === id);
+          p.cam = !!c.cam;
+          p.trk = !!c.cam && !!c.trk;
           publishRoster();
         }
         if (c.type === 'bye') {
@@ -468,9 +506,20 @@
       if (m.type === 'reject') return fail(String(m.msg).slice(0, 100));
       if (m.type === 'roster' && Array.isArray(m.roster) && m.roster.length <= maxPlayers) {
         own = m.own;
-        roster = m.roster.map((p) => ({ id: p.id, name: safeName(p.name), ready: !!p.ready }));
+        roster = m.roster.map((p) => ({
+          id: p.id,
+          name: safeName(p.name),
+          ready: !!p.ready,
+          cam: !!p.cam,
+          trk: !!p.trk,
+        }));
         if (!roster.some((p) => p.id === own)) return fail('대기실 정보를 가져올 수 없습니다.');
+        tagMode = !!m.tag;
         publishRoster();
+        if (!capsSent) {
+          capsSent = true;
+          send(leader, { type: 'caps', ...mine });
+        }
       }
       if (
         m.type === 'state' &&
@@ -554,8 +603,10 @@
     }, 2500);
     function start() {
       if (!host || game || closed || roster.length < 2 || !roster.every((p) => p.ready)) return;
+      // 한쪽이라도 인식 모델이 없으면 그 사람만 명중을 못 내므로 시작하지 않는다.
+      if (tagReady() && !roster.every((p) => p.trk)) return;
       cycle++;
-      game = createSimulation(roster, performance.now());
+      game = createSimulation(roster, performance.now(), { tag: tagReady() });
       roster.forEach((p) => (p.ready = false));
       let first = true;
       const broadcast = () => {
@@ -583,6 +634,22 @@
         if (closed || !ready) return;
         if (host) game?.input(own, cmd, performance.now());
         else send(leader, { ...cmd, type: 'cmd', round: cycle });
+      },
+      // 방장만 판정 방식을 고른다. 두 명 모두 카메라를 쓸 때만 실제로 적용된다.
+      mode(on) {
+        if (!host || game || closed) return;
+        tagMode = !!on;
+        publishRoster();
+      },
+      // 내 기기의 카메라·사람 인식 준비 상태를 방에 알린다.
+      caps(c) {
+        if (closed) return;
+        mine = { cam: !!c.cam, trk: !!c.cam && !!c.trk };
+        if (host) {
+          if (game) return;
+          Object.assign(roster[0], mine);
+          publishRoster();
+        } else if (capsSent) send(leader, { type: 'caps', ...mine });
       },
       again() {
         if (host) {

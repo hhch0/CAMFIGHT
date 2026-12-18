@@ -585,6 +585,17 @@ input::placeholder {
   flex: 1;
   white-space: nowrap;
 }
+#tagBtn[aria-pressed='true'] {
+  border-color: var(--hot);
+  color: #ff7952;
+  background: #ff562c15;
+}
+#tagBtn:disabled {
+  opacity: 0.5;
+}
+#tagNote:empty {
+  display: none;
+}
 #solo .select button {
   min-width: 0;
   padding-left: 6px;

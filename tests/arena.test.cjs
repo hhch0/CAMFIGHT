@@ -167,3 +167,104 @@ test('A tap keeps its original yaw and pitch until the host processes that frame
   assert.equal(frame.players[0].shots, 2);
   assert.equal(frame.players[0].hits, 1);
 });
+
+/* ---------- 실제 사람 판정 (1대1) ---------- */
+const tagStart = (n = 2) => createSimulation(roster.slice(0, n), 0, { tag: true });
+// 가상 위치로는 절대 맞지 않는 방향. 판정은 쏜 쪽이 알린 부위로만 난다.
+const away = { az: 2.4, el: 0.9 };
+test('Real-person mode: damage comes only from the reported body zone', () => {
+  const g = tagStart();
+  // 사람을 조준하지 않은 사격은 가상 위치가 겹쳐도 피해가 없다.
+  g.input(0, fired, 3000);
+  let f = g.step(3000);
+  assert.equal(f.tag, true);
+  assert.deepEqual([f.players[0].shots, f.players[0].hits, f.players[1].hp], [1, 0, 100]);
+  const cases = [
+    ['body', 17],
+    ['limb', 11],
+    ['head', 38],
+  ];
+  let hp = 100,
+    t = 3000;
+  for (const [zone, d] of cases) {
+    t += 150;
+    g.input(0, { ...away, fire: true, zone }, t);
+    f = g.step(t);
+    hp -= d;
+    assert.equal(f.players[1].hp, hp);
+    assert.equal(f.players[0].head, zone === 'head');
+  }
+  assert.equal(f.players[0].hits, 3);
+  // 알 수 없는 부위 값은 버린다.
+  for (const zone of ['torso', 'toString', '__proto__', 1, {}]) {
+    t += 150;
+    g.input(0, { ...away, fire: true, zone }, t);
+    assert.equal(g.step(t).players[1].hp, hp);
+  }
+  // 발사 간격은 방장이 지킨다: 같은 순간에 여러 번 보내도 한 발이다.
+  t += 150;
+  for (let i = 0; i < 5; i++) g.input(0, { ...away, tap: true, zone: 'limb' }, t);
+  f = g.step(t);
+  assert.equal(f.players[1].hp, hp - 11);
+  assert.equal(g.step(t + 20).players[1].hp, hp - 11);
+});
+test('Real-person mode: a tap keeps the zone it was fired with', () => {
+  const g = tagStart();
+  g.input(1, { ...away, tap: true, zone: 'head' }, 3000);
+  g.input(1, { ...away, zone: null }, 3010); // 같은 틱 안에 조준이 벗어나도
+  assert.equal(g.step(3020).players[0].hp, 62);
+  g.input(1, { ...away, zone: 'head' }, 3200); // 쏘지 않으면 피해 없음
+  assert.equal(g.step(3200).players[0].hp, 62);
+});
+test('Real-person mode: no stick movement, no zone damage, kill ends the match', () => {
+  const g = tagStart();
+  const first = g.step(3000).players.map((p) => [p.x, p.z]);
+  let f;
+  for (let t = 3050; t <= 30000; t += 50) {
+    g.input(0, { ...away, x: 1, y: 1 }, t);
+    g.input(1, { ...away, x: -1, y: 1 }, t);
+    f = g.step(t);
+  }
+  assert.deepEqual(f.players.map((p) => [p.x, p.z]), first);
+  assert.deepEqual(f.players.map((p) => p.hp), [100, 100]);
+  assert.equal(f.finished, false);
+  assert.equal(f.left, 180 - 27);
+  let t = 30000;
+  while (!f.finished) {
+    t += 150;
+    g.input(1, { ...away, fire: true, zone: 'head' }, t);
+    f = g.step(t);
+    if (t > 40000) break;
+  }
+  assert.equal(f.winner, 1);
+  assert.deepEqual([f.players[0].hp, f.players[0].rank, f.players[1].kills], [0, 2, 1]);
+  assert.equal(f.players[1].shots, 3);
+});
+test('Real-person mode: time limit gives the win to the healthier player, equal health is a draw', () => {
+  let g = tagStart();
+  g.input(0, { ...away, fire: true, zone: 'limb' }, 3000);
+  g.step(3000);
+  let f = g.step(3000 + 179000);
+  assert.equal(f.finished, false);
+  f = g.step(3000 + 180000);
+  assert.deepEqual([f.finished, f.winner, f.left], [true, 0, 0]);
+  assert.deepEqual(f.players.map((p) => p.rank), [1, 2]);
+  g = tagStart();
+  g.step(3000);
+  f = g.step(3000 + 180000);
+  assert.deepEqual([f.finished, f.winner], [true, null]);
+  assert.deepEqual(f.players.map((p) => p.rank), [2, 2]);
+});
+test('Real-person mode needs exactly two players; otherwise the virtual rules apply', () => {
+  const g = tagStart(3);
+  g.input(0, { ...away, fire: true, zone: 'head' }, 3000);
+  const f = g.step(3000);
+  assert.equal(f.tag, false);
+  assert.deepEqual(f.players.map((p) => p.hp), [100, 100, 100]);
+  // 옵션이 없으면 부위 값은 무시되고 기존 판정 그대로다.
+  const v = start();
+  v.input(0, { ...away, fire: true, zone: 'head' }, 3000);
+  const s = v.step(3000);
+  assert.equal(s.tag, false);
+  assert.equal(s.players[1].hp, 100);
+});
