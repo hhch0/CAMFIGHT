@@ -19,6 +19,17 @@
   const AMBER = '#ff6836',
     HOSTILE = '#ff4b39',
     BONE = '239,233,220';
+  // tracker.js가 빠져도 게임은 돌아가야 한다.
+  const Tracker = window.FieldTracker || {
+    start: () => Promise.reject(Error('tracker.js가 없습니다')),
+    stop() {},
+    setRotation() {},
+    person: () => null,
+    shapes: () => null,
+    zone: () => null,
+    rate: 0,
+    running: false,
+  };
 
   /* ---------- 회전 수학: 쿼터니언 [x,y,z,w] ---------- */
   const qmul = (a, b) => [
@@ -362,9 +373,17 @@
     pausedAt: 0,
     ads: false,
     adsA: 0,
+    track: false,
+    dummy: 100,
+    downT: 0,
+    tags: [],
+    person: null,
+    aimZone: null,
+    tagFlash: 0,
   };
   let sensitivity = 100,
     soloCamera = false,
+    soloTrack = false,
     partyCamera = true,
     bestWave = 0,
     games = 0,
@@ -481,6 +500,7 @@
     for (const s of ['start', 'over', 'pause', 'hud']) $(s).hidden = s !== id;
   }
   function startGame(pvp = false) {
+    const track = !pvp && soloTrack && view.cam && Tracker.running;
     online = pvp;
     resetControls();
     $('againBtn').hidden = false;
@@ -489,8 +509,9 @@
     $('stick').hidden = !pvp;
     $('zone').hidden = !pvp;
     $('modeChip').hidden = pvp;
-    $('waveLabel').textContent = pvp ? 'ALIVE' : 'WAVE';
-    $('scoreTitle').textContent = pvp ? 'KILLS' : 'SCORE';
+    $('waveLabel').textContent = pvp ? 'ALIVE' : track ? 'TARGET' : 'WAVE';
+    $('scoreTitle').textContent = pvp ? 'KILLS' : track ? 'HITS' : 'SCORE';
+    hudCache.modeChip = '';
     $('pauseTitle').textContent = pvp ? '대전 메뉴' : '일시정지';
     $('pauseNote').textContent = pvp
       ? '메뉴를 열어도 대전은 계속됩니다. 나가면 탈락합니다.'
@@ -527,6 +548,13 @@
       holding: false,
       ads: false,
       adsA: 0,
+      track,
+      dummy: 100,
+      downT: 0,
+      tags: [],
+      person: null,
+      aimZone: null,
+      tagFlash: 0,
     });
     $('adsBtn').classList.remove('on');
     $('adsBtn').setAttribute('aria-pressed', 'false');
@@ -542,7 +570,8 @@
     ui.rot = wantRot();
     show('hud');
     resize();
-    if (!pvp) nextWave();
+    if (track) banner('사람 인식 테스트', '사람을 화면 가운데에 두고 쏘세요');
+    else if (!pvp) nextWave();
   }
   function gameOver() {
     S.phase = 'over';
@@ -571,6 +600,7 @@
     resetControls();
     if (online) sendControl();
     S.pausedAt = performance.now();
+    if (S.track) Tracker.stop();
     show('pause');
     $('resumeBtn').focus();
   }
@@ -580,6 +610,7 @@
     S.reloadEnd += d;
     S.lastShot += d;
     S.phase = 'play';
+    if (S.track) Tracker.start(video).catch(() => {});
     show('hud');
     layoutUi();
     sfx.init();
@@ -588,6 +619,7 @@
     sensorsTried = false;
   function stopSensors() {
     heading = [0, 0, 0, 1];
+    Tracker.stop();
     try {
       const s = video.srcObject;
       if (s) s.getTracks().forEach((t) => t.stop());
@@ -727,6 +759,7 @@
         else sfx.hit();
       }
     }
+    if (S.track) tagShot();
     if (S.ammo === 0) reload();
   }
   function enemyFire(e) {
@@ -740,6 +773,160 @@
     sfx.hurt();
     vib([50, 40, 50]);
     if (S.hp <= 0) gameOver();
+  }
+
+  /* ---------- 사람 인식 테스트 ---------- */
+  // 인식 결과(영상 기준 0~1 좌표)를 화면 픽셀로 옮긴다. 영상은 화면을 꽉 채우도록(cover) 깔려 있다.
+  function personShapes() {
+    const p = Tracker.person();
+    if (!p || !video.videoWidth) return null;
+    const s = Math.max(W / video.videoWidth, H / video.videoHeight),
+      dw = video.videoWidth * s,
+      dh = video.videoHeight * s,
+      ox = (W - dw) / 2,
+      oy = (H - dh) / 2;
+    return Tracker.shapes(p.lm.map((q) => ({ x: ox + q.x * dw, y: oy + q.y * dh, v: q.v })));
+  }
+  // 대전과 같은 피해량. 총알은 항상 화면 중앙으로 나간다.
+  const TAG_DMG = { head: 38, body: 17, limb: 11 },
+    TAG_NAME = { head: '머리', body: '몸통', limb: '팔다리' };
+  const aimPad = (sp) => Math.max(3, sp.L * 0.04);
+  function tagShot() {
+    const sp = personShapes(),
+      z = sp ? Tracker.zone(sp, W / 2, H / 2, aimPad(sp)) : null;
+    if (S.tags.length > 5) S.tags.shift();
+    if (!z) {
+      S.tags.push({ text: sp ? '빗나감' : '사람 없음', life: 0.7, miss: true });
+      return;
+    }
+    S.hits++;
+    S.tagFlash = 1;
+    vib(20);
+    if (z === 'head') sfx.head();
+    else sfx.hit();
+    if (S.downT > 0) {
+      S.tags.push({ text: '명중', life: 0.9 });
+      return;
+    }
+    const d = TAG_DMG[z];
+    S.dummy = Math.max(0, S.dummy - d);
+    S.tags.push({ text: (z === 'head' ? '헤드샷' : TAG_NAME[z]) + '  -' + d, life: 0.9 });
+    if (!S.dummy) {
+      S.kills++;
+      S.downT = 2;
+      sfx.kill();
+      vib(40);
+      banner('제압', '표적 체력을 다시 채웁니다');
+    }
+  }
+  function trackUpdate(dt) {
+    Tracker.setRotation(ui.rot);
+    S.person = personShapes();
+    S.aimZone = S.person ? Tracker.zone(S.person, W / 2, H / 2, aimPad(S.person)) : null;
+    S.tagFlash = Math.max(0, S.tagFlash - dt * 6);
+    for (const t of S.tags) t.life -= dt;
+    S.tags = S.tags.filter((t) => t.life > 0);
+    if (S.downT > 0) {
+      S.downT -= dt;
+      if (S.downT <= 0) S.dummy = 100;
+    }
+  }
+  // 인식한 사람의 판정 영역과 이름표. 영상과 같은 화면 좌표에 그린다.
+  function drawTrack() {
+    const sp = S.person;
+    if (!sp) return;
+    const hot = !!S.aimZone,
+      line = hot ? '#ff4b39' : 'rgba(239,233,220,.92)',
+      fill = hot ? 'rgba(255,75,57,.12)' : 'rgba(239,233,220,.08)';
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = fill;
+    for (const s of [sp.torso, ...sp.limbs]) {
+      ctx.lineWidth = s.r * 2;
+      ctx.beginPath();
+      ctx.moveTo(s.ax, s.ay);
+      ctx.lineTo(s.bx, s.by);
+      ctx.stroke();
+    }
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(sp.head.x, sp.head.y, sp.head.r, 0, TAU);
+    ctx.fill();
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = line;
+    const m = 6,
+      x0 = sp.box.x0 - m,
+      y0 = sp.box.y0 - m,
+      x1 = sp.box.x1 + m,
+      y1 = sp.box.y1 + m,
+      c = Math.max(10, Math.min(x1 - x0, y1 - y0) * 0.18);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + c);
+    ctx.lineTo(x0, y0);
+    ctx.lineTo(x0 + c, y0);
+    ctx.moveTo(x1 - c, y0);
+    ctx.lineTo(x1, y0);
+    ctx.lineTo(x1, y0 + c);
+    ctx.moveTo(x1, y1 - c);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x1 - c, y1);
+    ctx.moveTo(x0 + c, y1);
+    ctx.lineTo(x0, y1);
+    ctx.lineTo(x0, y1 - c);
+    ctx.stroke();
+    // 이름표는 사용자가 보는 방향 기준으로 머리 위에 둔다. 거리는 어깨~골반을 0.5m로 본 어림값.
+    const off = sp.head.r + 20,
+      dist = (0.5 * F) / sp.L;
+    ctx.translate(sp.head.x + Math.sin(rad(ui.rot)) * off, sp.head.y - Math.cos(rad(ui.rot)) * off);
+    ctx.rotate(rad(ui.rot));
+    ctx.font = '700 14px Barlow,"Arial Narrow","Malgun Gothic",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const text =
+      '사람 · 약 ' + (dist < 10 ? dist.toFixed(1) : Math.round(dist)) + ' m' + (hot ? ' · ' + TAG_NAME[S.aimZone] : '');
+    const w = ctx.measureText(text).width + 14;
+    ctx.fillStyle = 'rgba(8,12,16,.74)';
+    ctx.fillRect(-w / 2, -11, w, 22);
+    ctx.fillStyle = line;
+    ctx.fillText(text, 0, 1);
+    ctx.restore();
+  }
+  function drawTrackUi() {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 15px Barlow,"Arial Narrow","Malgun Gothic",sans-serif';
+    if (!S.person) {
+      const text = '사람을 찾는 중',
+        w = ctx.measureText(text).width + 18;
+      ctx.fillStyle = 'rgba(8,12,16,.74)';
+      ctx.fillRect(ui.W / 2 - w / 2, ui.H * 0.24 - 13, w, 26);
+      ctx.fillStyle = 'rgba(239,233,220,.9)';
+      ctx.fillText(text, ui.W / 2, ui.H * 0.24 + 1);
+    }
+    ctx.translate(ui.W / 2, ui.H / 2);
+    if (S.tagFlash > 0) {
+      ctx.globalAlpha = S.tagFlash;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2.4;
+      ctx.rotate(Math.PI / 4);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(7, 0);
+        ctx.lineTo(16, 0);
+        ctx.stroke();
+      }
+      ctx.rotate(-Math.PI / 4);
+    }
+    ctx.font = '700 17px Barlow,"Arial Narrow","Malgun Gothic",sans-serif';
+    for (const t of S.tags) {
+      ctx.globalAlpha = Math.min(1, t.life * 3);
+      ctx.fillStyle = t.miss ? 'rgba(239,233,220,.8)' : AMBER;
+      ctx.fillText(t.text, 0, -46 - (1 - t.life) * 30);
+    }
+    ctx.restore();
   }
 
   /* ---------- 갱신 ---------- */
@@ -839,6 +1026,10 @@
       S.ammo = MAG;
     }
     if (S.holding) fire();
+    if (S.track) {
+      trackUpdate(dt);
+      return;
+    }
     const maxAlive = Math.min(7, 2 + Math.ceil(S.wave / 1.5));
     if (S.queue.length) {
       S.spawnT -= dt;
@@ -1334,6 +1525,7 @@
     } else drawBackdrop();
     drawWorld();
     if (S.phase !== 'play') return;
+    if (S.track) drawTrack();
     if (!online || S.hp) uiSpace(drawWeapon);
     if (S.hurt > 0) {
       const g = ctx.createRadialGradient(
@@ -1361,6 +1553,7 @@
     uiSpace(() => {
       drawArrows();
       drawHitInfo();
+      if (S.track) drawTrackUi();
     });
     drawRadar();
   }
@@ -1376,8 +1569,9 @@
   function hud() {
     if (S.phase !== 'play') return;
     setText('hpNum', String(S.hp));
-    setText('waveNum', String(online ? S.alive : S.wave));
-    setText('scoreNum', (online ? S.kills : S.score).toLocaleString('ko-KR'));
+    setText('waveNum', String(online ? S.alive : S.track ? S.dummy : S.wave));
+    setText('scoreNum', S.track ? S.hits + '/' + S.shots : (online ? S.kills : S.score).toLocaleString('ko-KR'));
+    if (S.track) setText('modeChip', 'AR  ·  사람 인식  ·  초당 ' + Math.round(Tracker.rate) + '회');
     setText('ammoNum', String(S.ammo));
     if (hudCache.hpW !== S.hp) {
       hudCache.hpW = S.hp;
@@ -1536,7 +1730,7 @@
       $('pvpGames').textContent = games;
       $('pvpWins').textContent = wins;
     }
-    if (id === 'solo') chooseSolo(soloCamera);
+    if (id === 'solo') chooseSolo(soloCamera, soloTrack);
     if (id === 'party') chooseParty(partyCamera);
     $('modal').firstElementChild.scrollTop = 0;
     $(id === 'room' ? 'share' : 'closePanel').focus({ preventScroll: true });
@@ -1565,13 +1759,19 @@
       ? '방을 만들거나 참가하면 카메라와 동작 센서 권한을 요청합니다. 영상은 내 기기에만 보입니다. 제자리에서 플레이하세요.'
       : '카메라 없이 제7 보급기지에서 대전합니다. AR을 선택한 친구와도 같은 방에서 플레이할 수 있습니다.';
   }
-  function chooseSolo(cam) {
+  function chooseSolo(cam, track = false) {
     soloCamera = cam;
+    soloTrack = cam && track;
     if ($('startBtn').disabled) return;
     $('depotBtn').setAttribute('aria-pressed', String(!cam));
-    $('arBtn').setAttribute('aria-pressed', String(cam));
+    $('arBtn').setAttribute('aria-pressed', String(cam && !soloTrack));
+    $('trackBtn').setAttribute('aria-pressed', String(soloTrack));
     $('soloArt').hidden = cam;
-    $('envNote').textContent = cam
+    $('envNote').textContent = soloTrack
+      ? !window.isSecureContext || policyBlocks('camera')
+        ? '이 환경에서는 카메라가 제한되어 사람 인식 테스트를 할 수 없습니다.'
+        : '카메라에 보이는 실제 사람 한 명을 인식해 명중을 판정합니다. 적은 나오지 않습니다. 처음 한 번 인식 모델 약 12MB를 내려받습니다. 영상은 내 기기 안에서만 처리하고 누구인지는 구분하지 않습니다. 촬영에 동의한 사람과 테스트하세요.'
+      : cam
       ? !window.isSecureContext || policyBlocks('camera')
         ? '이 환경에서는 카메라가 제한됩니다. 보급기지에서 시작합니다.'
         : '시작 시 후면 카메라와 동작 센서 권한을 요청합니다. 영상은 내 기기에서만 표시됩니다. 주변이 트인 곳에서 제자리에 서서 플레이하세요.'
@@ -1622,6 +1822,27 @@
       if (!(await prepareAR(token))) return;
       $('startBtn').disabled = false;
       $('startBtn').querySelector('span').textContent = '작전 시작';
+    }
+    if (soloTrack) {
+      if (!view.cam) {
+        stopSensors();
+        $('envNote').textContent =
+          '카메라를 사용할 수 없어 사람 인식 테스트를 시작하지 못했습니다. 브라우저의 카메라 권한을 확인하세요.';
+        return;
+      }
+      $('startBtn').disabled = true;
+      $('startBtn').querySelector('span').textContent = '인식 모델 불러오는 중…';
+      const ready = await Tracker.start(video).then(
+        () => true,
+        () => false
+      );
+      if (token !== session) return;
+      $('startBtn').disabled = false;
+      $('startBtn').querySelector('span').textContent = '작전 시작';
+      if (!ready) {
+        $('envNote').textContent = '사람 인식 모델을 불러오지 못했습니다. 네트워크를 확인하고 다시 시도하세요.';
+        return;
+      }
     }
     $('modeChip').textContent =
       (view.cam ? 'AR' : '제7 보급기지') + '  ·  ' + (view.mode === 'gyro' ? '자이로 조준' : '드래그 조준');
@@ -1939,6 +2160,7 @@
     $('partyYard').onclick = () => chooseParty(false);
     $('depotBtn').onclick = () => chooseSolo(false);
     $('arBtn').onclick = () => chooseSolo(true);
+    $('trackBtn').onclick = () => chooseSolo(true, true);
     $('createBtn').onclick = () => join(true);
     $('joinForm').onsubmit = (e) => {
       e.preventDefault();

@@ -585,6 +585,12 @@ input::placeholder {
   flex: 1;
   white-space: nowrap;
 }
+#solo .select button {
+  min-width: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+  font-size: 15px;
+}
 .select button[aria-pressed='true'] {
   border-color: var(--hot);
   color: #ff7952;

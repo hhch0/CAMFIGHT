@@ -9,7 +9,7 @@
     <link rel="icon" type="image/svg+xml" href="assets/cf.svg" />
     <link rel="preload" as="image" href="assets/field.webp" />
 
-    <link rel="stylesheet" href="field.css?v=5" />
+    <link rel="stylesheet" href="field.css?v=5.2" />
   </head>
   <body>
     <svg
@@ -174,7 +174,8 @@
               </p>
               <div class="select" role="group" aria-label="배경 선택">
                 <button id="depotBtn" aria-pressed="true">제7 보급기지</button
-                ><button id="arBtn" aria-pressed="false">AR 카메라</button>
+                ><button id="arBtn" aria-pressed="false">AR 카메라</button
+                ><button id="trackBtn" aria-pressed="false">사람 인식</button>
               </div>
               <div id="soloArt"></div>
               <p id="envNote" class="fine"></p>
@@ -289,6 +290,7 @@
     <script src="vendor/peerjs.min.js"></script>
     <script src="weapon.js?v=5.1"></script>
     <script src="arena.js?v=5"></script>
-    <script src="game.js?v=5.1"></script>
+    <script src="tracker.js?v=5.2"></script>
+    <script src="game.js?v=5.2"></script>
   </body>
 </html>
