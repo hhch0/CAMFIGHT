@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 require('../arena.js');
 const { validCode, createSimulation, obstructed, cover, safeName } = globalThis.FieldArena;
 const roster = Array.from({ length: 6 }, (_, id) => ({ id, name: '대원' + id }));
-const start = (n = 2) => createSimulation(roster.slice(0, n), 0, () => 0);
+const start = (n = 2) => createSimulation(roster.slice(0, n), 0);
 const fired = { az: 0, el: -0.025, ads: true, fire: true };
 
 test('Room codes exclude visually ambiguous characters', () => {
@@ -119,4 +119,51 @@ test('Repeated signaling and data-channel open events only create one seat', () 
     guest.close();
     delete globalThis.Peer;
   }
+});
+
+test('Low ready and reflex sight use the same centre ray, including near the silhouette edge', () => {
+  const { intersect } = globalThis.FieldArena;
+  for (const az of [0, 0.013, -0.013, 0.041, -0.041]) {
+    const hit = intersect(0, -16, az, -0.025);
+    assert.equal(Boolean(hit), Math.abs(az) < 0.02);
+    for (const ads of [false, true]) {
+      const g = start();
+      for (let i = 0; i < 5; i++) {
+        const t = 3000 + 160 * i;
+        g.input(0, { ...fired, az, ads }, t);
+        const frame = g.step(t);
+        assert.equal(frame.players[0].hits, hit ? i + 1 : 0);
+      }
+    }
+  }
+});
+
+test('Tilted views project the impact on the same ray in all quadrants', () => {
+  const { intersect, eye } = globalThis.FieldArena;
+  for (const az of [0, Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI + 0.005, 0.625]) {
+    for (const height of [0.36, 1.2, 1.63]) {
+      const x = 14 * Math.sin(az),
+        z = -14 * Math.cos(az),
+        el = Math.atan2(height - eye, 14);
+      const hit = intersect(x, z, az, el);
+      assert.equal(hit.head, height > 1.51);
+      assert.ok(Math.hypot(hit.x - x, hit.y - (height - eye), hit.z - z) < 1e-9);
+      assert.equal(intersect(x, z, az + Math.PI, el), null);
+      assert.equal(intersect(x, z, az, 0.2), null);
+    }
+  }
+});
+
+test('A tap keeps its original yaw and pitch until the host processes that frame', () => {
+  const g = start();
+  g.input(0, { az: 0, el: -0.025, tap: true }, 3001);
+  g.input(0, { az: 0.24, el: 0.55 }, 3020);
+  let frame = g.step(3050);
+  assert.equal(frame.players[1].hp, 83);
+  assert.equal(frame.players[0].az, 0.24);
+  g.input(0, { az: 0.15, el: -0.025, tap: true }, 3200);
+  g.input(0, { az: 0, el: 0 }, 3210);
+  frame = g.step(3250);
+  assert.equal(frame.players[0].shots, 2);
+  assert.equal(frame.players[0].hits, 1);
 });

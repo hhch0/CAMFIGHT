@@ -15,7 +15,7 @@
     return a - Math.PI;
   };
   const LONG_FOV = rad(64); // 폰 메인 카메라의 긴 변 화각 근사값
-  const EYE = 1.6; // 폰(눈) 높이에서 가상 바닥까지 거리(m)
+  const EYE = FieldArena.eye; // 폰(눈) 높이에서 가상 바닥까지 거리(m)
   const AMBER = '#ff6836',
     HOSTILE = '#ff4b39',
     BONE = '239,233,220';
@@ -74,10 +74,19 @@
     DPR = 1,
     F = 600,
     radar = null;
-  let Fw = 600; // 지금 그리는 패스의 초점거리(px): 평소에는 F, 조준경 안은 F × 배율
   const setDragQ = () => {
     view.q = qEulerYXZ(view.pitch, -view.az, rad(ui.rot));
   }; // 드래그 모드에서는 UI 방향만큼 화면을 기울여 준다
+  // Rotate only the AR heading into the shared field. Keep pitch and roll
+  // relative to gravity, including in landscape and after changing orientation.
+  let heading = [0, 0, 0, 1];
+  function updateGyro() {
+    if (view.mode !== 'gyro' || !view.gq) return;
+    view.q = qmul(heading, view.gq);
+    const dir = viewDir();
+    view.az = dir.az;
+    view.pitch = dir.el;
+  }
   function viewDir() {
     const f = qrot(view.q, [0, 0, -1]);
     return { az: Math.atan2(f[0], -f[2]), el: Math.asin(clamp(f[1], -1, 1)) };
@@ -85,7 +94,7 @@
   function proj(v) {
     const c = qrot(qInv, v);
     if (c[2] > -1e-3) return null;
-    const k = Fw / -c[2];
+    const k = F / -c[2];
     return { x: W / 2 + c[0] * k, y: H / 2 - c[1] * k, c };
   }
   function layoutUi() {
@@ -116,7 +125,6 @@
     cv.width = Math.round(W * DPR);
     cv.height = Math.round(H * DPR);
     F = Math.max(W, H) / 2 / Math.tan(LONG_FOV / 2);
-    Fw = F;
     layoutUi();
   }
   // 폰을 실제로 어떻게 쥐고 있는지: 중력 방향이 페이지의 어느 쪽인지로 판단 (자이로 모드에서만)
@@ -314,11 +322,6 @@
       col: '186,120,255',
     },
   };
-  for (const k in TYPES) {
-    const T = TYPES[k];
-    T.k = T.h / 1.75;
-    T.w = 0.5 * T.k * T.bulk;
-  }
   const MAG = 30,
     RELOAD_MS = 1800,
     FIRE_GAP = 100,
@@ -346,24 +349,20 @@
     hurt: 0,
     hurtV: null,
     kick: 0,
-    hitMark: 0,
-    headMark: 0,
     beam: 0,
     combo: 0,
     comboT: 0,
     holding: false,
-    target: null,
     best: 0,
     muted: false,
     orient: 'auto',
     pausedAt: 0,
     ads: false,
     adsA: 0,
-    shotUx: 0,
-    shotUy: 0,
   };
   let sensitivity = 100,
     soloCamera = false,
+    partyCamera = true,
     bestWave = 0,
     games = 0,
     wins = 0;
@@ -453,8 +452,6 @@
       len = Math.hypot(dx, dy);
     e.fx = pf.x;
     e.fy = pf.y;
-    e.hx = ph.x;
-    e.hy = ph.y;
     e.s = len / e.T.h;
     e.ang = Math.atan2(dx, -dy);
     const mx = (pf.x + ph.x) / 2,
@@ -522,12 +519,9 @@
       hurt: 0,
       kick: 0,
       beam: 0,
-      hitMark: 0,
-      headMark: 0,
       combo: 0,
       comboT: 0,
       holding: false,
-      target: null,
       ads: false,
       adsA: 0,
     });
@@ -535,9 +529,13 @@
     $('adsBtn').setAttribute('aria-pressed', 'false');
     if (view.mode === 'drag') {
       view.az = 0;
-      view.pitch = rad(-4);
+      view.pitch = rad(-2.5);
       setDragQ();
     }
+    updateGyro();
+    qInv = qconj(view.q);
+    prevAz = viewDir().az;
+    sway = 0;
     ui.rot = wantRot();
     show('hud');
     resize();
@@ -585,18 +583,8 @@
   }
   let wake = null,
     sensorsTried = false;
-  function exitToMenu(keep = false) {
-    if (keep !== true) {
-      connection?.close();
-      connection = null;
-      match = null;
-      roomInfo = null;
-    }
-    session++;
-    online = false;
-    resetControls();
-    S.phase = 'menu';
-    S.holding = false;
+  function stopSensors() {
+    heading = [0, 0, 0, 1];
     try {
       const s = video.srcObject;
       if (s) s.getTracks().forEach((t) => t.stop());
@@ -615,6 +603,23 @@
     view.gq = null;
     sensorsTried = false;
     document.body.classList.remove('cam-on');
+  }
+  function exitToMenu(keep = false) {
+    if (keep !== true) {
+      connection?.close();
+      connection = null;
+      match = null;
+      roomInfo = null;
+    }
+    session++;
+    online = false;
+    resetControls();
+    S.phase = 'menu';
+    S.holding = false;
+    if (keep !== true) {
+      stopSensors();
+      setBusy(false);
+    }
     S.ads = false;
     S.adsA = 0;
     S.parts = [];
@@ -631,23 +636,13 @@
     ctx.clearRect(0, 0, W, H);
   }
   /* ---------- 사격 ---------- */
-  // 겨눈 점 (x, y)가 발~머리 선분에서 얼마나 떨어졌는지로 판정한다. 좌표는 지금 패스(Fw)의 화면 좌표
-  function aim(e, x, y, assist) {
-    if (!e.vis || e.covered) return null;
-    const dx = e.hx - e.fx,
-      dy = e.hy - e.fy,
-      l2 = dx * dx + dy * dy;
-    if (l2 < 1) return null;
-    const t = clamp(((x - e.fx) * dx + (y - e.fy) * dy) / l2, 0, 1),
-      d = Math.hypot(x - e.fx - dx * t, y - e.fy - dy * t);
-    if (d > e.s * e.T.w * (t > 0.47 && t < 0.84 ? 0.5 : 0.32) + assist) return null; // 몸통은 넓고 다리와 머리는 좁다
-    return { head: t > 0.86 && d < e.s * 0.13 * e.T.k + assist * 0.7 };
-  }
-  function pickTarget(x, y, assist) {
+  function pickTarget() {
+    const { az, el } = viewDir();
     let best = null;
     for (const e of S.enemies) {
-      const a = aim(e, x, y, assist);
-      if (a && (!best || e.dist < best.e.dist)) best = { e, head: a.head };
+      const [dx, , dz] = wpos(e, 0);
+      const hit = FieldArena.intersect(dx, dz, az, el, e.T.h, e.T.bulk);
+      if (hit && (!best || hit.d < best.d)) best = { e, ...hit };
     }
     return best;
   }
@@ -687,10 +682,6 @@
       reload();
       return;
     }
-    qInv = qconj(view.q);
-    const sc = scoped();
-    Fw = sc ? F * ZOOM : F;
-    for (const e of S.enemies) place(e);
     S.ammo--;
     S.shots++;
     S.lastShot = now;
@@ -698,32 +689,13 @@
     S.beam = 1;
     sfx.shoot();
     vib(10);
-    let ax = W / 2,
-      ay = H / 2,
-      assist = Fw * Math.tan(rad(0.35));
-    S.shotUx = S.shotUy = 0;
-    if (!sc) {
-      // 조준경 없이 쏘면 2.4도 원뿔 안에서 탄이 퍼진다
-      const r = F * Math.tan(rad(2.4)) * Math.sqrt(Math.random()),
-        a = rand(0, TAU),
-        c = Math.cos(rad(ui.rot)),
-        s = Math.sin(rad(ui.rot));
-      S.shotUx = r * Math.cos(a);
-      S.shotUy = r * Math.sin(a);
-      ax += S.shotUx * c - S.shotUy * s;
-      ay += S.shotUx * s + S.shotUy * c;
-      assist = F * Math.tan(rad(0.3));
-    }
-    const t = pickTarget(ax, ay, assist);
-    Fw = F;
+    const t = pickTarget();
     if (t) {
       const e = t.e;
       S.hits++;
       e.hp -= t.head ? 3 : 1;
       e.flash = 1;
-      S.hitMark = 1;
-      if (t.head) S.headMark = 1;
-      const p = wpos(e, e.T.h * (t.head ? 0.92 : 0.68));
+      const p = [t.x, t.y, t.z];
       if (e.hp <= 0) {
         S.enemies.splice(S.enemies.indexOf(e), 1);
         S.kills++;
@@ -769,10 +741,9 @@
 
   /* ---------- 갱신 ---------- */
   function update(dt) {
-    if (view.mode === 'gyro' && view.gq) view.q = view.gq;
+    updateGyro();
 
     qInv = qconj(view.q);
-    Fw = F;
     const r = wantRot();
     if (r !== ui.rot) {
       ui.rot = r;
@@ -795,9 +766,6 @@
       S.hurt = Math.max(0, S.hurt - dt * 1.6);
       S.kick = Math.max(0, S.kick - dt * 10);
       S.beam = Math.max(0, S.beam - dt * 14);
-      S.hitMark = Math.max(0, S.hitMark - dt * 7);
-      S.headMark = Math.max(0, S.headMark - dt * 3);
-      S.target = scoped() ? pickTarget(W / 2, H / 2, F * 0.005) : null;
       return;
     }
 
@@ -857,8 +825,6 @@
     S.hurt = Math.max(0, S.hurt - dt * 1.6);
     S.kick = Math.max(0, S.kick - dt * 11);
     S.beam = Math.max(0, S.beam - dt * 14);
-    S.hitMark = Math.max(0, S.hitMark - dt * 7);
-    S.headMark = Math.max(0, S.headMark - dt * 3);
     if (S.phase !== 'play') return;
     if (S.comboT > 0) {
       S.comboT -= dt;
@@ -895,13 +861,6 @@
         if (S.breakT <= 0) nextWave();
       }
     }
-    S.target = null;
-    if (scoped()) {
-      Fw = F * ZOOM;
-      for (const e of S.enemies) place(e);
-      S.target = pickTarget(W / 2, H / 2, Fw * Math.tan(rad(0.35)));
-      Fw = F;
-    }
   }
 
   /* ---------- 그리기: 배경과 적 ---------- */
@@ -910,7 +869,8 @@
     img.onload = () => {
       img.ok = true;
     };
-    img.src = 'assets/' + src + '.webp';
+    img.src =
+      'assets/' + src + '.webp' + (['hip', 'portrait', 'optic', 'scope-tall'].includes(src) ? '?v=5' : '');
     return img;
   }
   const IMG = {
@@ -922,9 +882,7 @@
     ads: loadImg('optic'),
     adsTall: loadImg('scope-tall'),
   };
-  const ZOOM = 2.5,
-    scopeR = () => Math.min(ui.W, ui.H) * 0.293,
-    scoped = () => S.adsA > 0.87;
+  const sightUp = () => S.adsA > 0.88;
   let rig = null,
     attempted = false,
     slowFrames = 0;
@@ -942,8 +900,8 @@
       n = Math.max(0.01, Math.hypot(u[0], u[1]));
     const ang = Math.atan2(u[0], u[1]),
       vd = viewDir(),
-      scroll = vd.az * Fw;
-    const tile = Fw * Math.PI,
+      scroll = vd.az * F;
+    const tile = F * Math.PI,
       height = tile / 2.8;
     const x = -tile / 2 - scroll,
       y = -height * 0.51;
@@ -951,7 +909,7 @@
     ctx.save();
     ctx.translate(W / 2, H / 2);
     ctx.rotate(ang);
-    ctx.translate(0, clamp((-u[2] * Fw) / n, -extent - height, extent + height));
+    ctx.translate(0, clamp((-u[2] * F) / n, -extent - height, extent + height));
     ctx.fillStyle = '#808fa1';
     ctx.fillRect(-extent, -4 * height, extent * 2, 4 * height);
     ctx.fillStyle = '#353d47';
@@ -1014,7 +972,7 @@
         if (i * i + j * j > r * r) continue;
         const gp = proj([i - p.x, -EYE, j - p.z]);
         if (gp && gp.c[2] < -1) {
-          const k = Fw / -gp.c[2];
+          const k = F / -gp.c[2];
           ctx.fillStyle = '#e5dcc254';
           ctx.fillRect(gp.x - k * 0.12, gp.y, k * 0.24, k * 0.016);
         }
@@ -1078,7 +1036,7 @@
     ctx.fillStyle = '#0a0e14ce';
     ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, 5);
     ctx.fillStyle = online ? '#ff623c' : 'rgb(' + T.col + ')';
-    ctx.fillRect(-bw / 2, by, (bw * Math.max(0, e.hp)) / (online ? 100 : T.hp), 3);
+    ctx.fillRect(-bw / 2, by, bw * clamp(e.hp / (online ? 100 : T.hp), 0, 1), 3);
     if (!e.covered && (e.name || e.type !== 'rifle')) {
       ctx.font = 'bold 13px "Malgun Gothic",sans-serif';
       ctx.textAlign = 'center';
@@ -1103,21 +1061,52 @@
       }
     }
     if (!muzzle) {
+      // Same camera and optic centres as the real-time model. Scale uniformly
+      // about the centre so the sight never walks off the shot as the phone turns.
       const tall = w < h,
-        glass = scoped(),
-        img = glass ? (tall ? IMG.adsTall : IMG.ads) : tall ? IMG.portrait : IMG.hip;
-      const dh = glass ? (tall ? w * 2.6 : h) : h,
-        dw = glass ? (tall ? w : dh * 1.25) : dh * (tall ? 650 / 1200 : 1600 / 900);
-      const drop = Math.sin(Math.PI * progress) * h * 0.23;
-      const dx = (w - dw) / 2 + (glass ? 0 : Math.sin(S.t * 1.2) * 1.7),
-        dy = glass ? (h - dh) / 2 : drop - S.kick * 0.018 * h;
+        raised = a >= 0.55;
+      const img = raised ? (tall ? IMG.adsTall : IMG.ads) : tall ? IMG.portrait : IMG.hip;
+      if (!img.ok) return;
+      const dh = h,
+        dw = (dh * img.naturalWidth) / img.naturalHeight;
+      const drop = Math.sin(Math.PI * progress) * h * 0.22;
+      const shift = raised ? 0 : (Math.sin(S.t * 1.16) * 0.003 + sway) * h;
+      const dy = raised ? 0 : drop - S.kick * 0.006 * h;
+      const scale = 1 + S.kick * (raised ? 0.045 : 0.023);
       ctx.save();
-      ctx.globalAlpha = glass ? 1 : 1 - 0.62 * a;
-      if (img.ok) ctx.drawImage(img, dx, dy, dw, dh);
+      ctx.translate(w * 0.5 + shift, h * 0.5 + dy);
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
       ctx.restore();
-      muzzle = { x: dx + dw * (tall ? 0.456 : 0.481), y: dy + dh * 0.584 };
+      muzzle = {
+        x: w * 0.5 + shift + (tall ? 0.0561358 : 0.1344861) * dh * scale,
+        y: h * 0.5 + dy + (tall ? 0.11646 : 0.125445) * dh * scale,
+      };
     }
-    if (S.beam > 0 && a < 0.6) {
+    if (sightUp() && !S.reloading) {
+      // Collimated point only, on the same axis as viewDir(). The lens is clear.
+      const x = w * 0.5,
+        y = h * 0.5,
+        r = clamp(Math.min(w, h) * 0.0035, 1.65, 2.65);
+      ctx.save();
+      ctx.globalAlpha = clamp((a - 0.88) / 0.12, 0, 1);
+      const bloom = ctx.createRadialGradient(x, y, 0, x, y, r * 3.8);
+      bloom.addColorStop(0, '#ff2000ef');
+      bloom.addColorStop(0.34, '#ff170267');
+      bloom.addColorStop(1, '#ff130000');
+      ctx.fillStyle = bloom;
+      ctx.fillRect(x - r * 4, y - r * 4, 8 * r, 8 * r);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fillStyle = '#ff231b';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.48, 0, TAU);
+      ctx.fillStyle = '#ff8a66';
+      ctx.fill();
+      ctx.restore();
+    }
+    if (S.beam > 0 && a < 0.5) {
       const m = Math.min(w, h) * 0.095;
       ctx.save();
       ctx.translate(muzzle.x, muzzle.y);
@@ -1141,76 +1130,7 @@
     }
   }
 
-  function drawReticle(R) {
-    const ln = (x0, y0, x1, y1) => {
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    };
-    ctx.strokeStyle = 'rgba(6,8,10,.9)';
-    ctx.lineCap = 'butt';
-    ctx.lineWidth = 1.2;
-    ln(-R * 0.62, 0, -R * 0.07, 0);
-    ln(R * 0.07, 0, R * 0.62, 0);
-    ln(0, R * 0.07, 0, R * 0.62); // 가는 선, 중앙은 비운다
-    ctx.lineWidth = 3.6;
-    ln(-R, 0, -R * 0.62, 0);
-    ln(R * 0.62, 0, R, 0);
-    ln(0, R * 0.62, 0, R); // 굵은 바깥 기둥
-    ctx.lineWidth = 1.2;
-    for (let i = 1; i <= 4; i++) {
-      const d = R * 0.11 * i;
-      ln(-d, -R * 0.025, -d, R * 0.025);
-      ln(d, -R * 0.025, d, R * 0.025);
-    } // 좌우 눈금
-    for (let i = 1; i <= 3; i++) {
-      const d = R * 0.14 * i,
-        w = R * (0.07 - 0.012 * i);
-      ln(-w, d, w, d);
-    } // 아래쪽 낙차 눈금
-    const head = S.target && S.target.head;
-    ctx.fillStyle = 'rgba(255,59,48,.28)';
-    ctx.beginPath();
-    ctx.arc(0, 0, 5.5, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = head ? '#ffffff' : '#ff3b30';
-    ctx.beginPath();
-    ctx.arc(0, 0, 2.3, 0, TAU);
-    ctx.fill(); // 중앙 발광 점
-  }
-  function drawScope(a) {
-    const R = scopeR(),
-      cx = ui.W / 2,
-      cy = ui.H / 2;
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.translate(cx, cy);
-    const g = ctx.createRadialGradient(0, 0, R * 0.7, 0, 0, R);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.86, 'rgba(0,0,0,.5)');
-    g.addColorStop(1, 'rgba(0,0,0,.96)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, R + 1, 0, TAU);
-    ctx.fill(); // 렌즈 가장자리 그림자
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, R, 0, TAU);
-    ctx.clip();
-    drawReticle(R);
-    ctx.restore();
-    if (S.target) {
-      ctx.font = '700 14px Barlow,"Arial Narrow","Malgun Gothic",sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = AMBER;
-      ctx.fillText(S.target.e.dist.toFixed(0) + ' m', R * 0.42, R * 0.2);
-    }
-    ctx.restore();
-  }
-
-  /* ---------- 그리기: 조준점, 화살표, 레이더 ---------- */
+  /* ---------- 화살표와 레이더 ---------- */
   const uiSpace = (fn) => {
     ctx.save();
     ctx.translate(W / 2, H / 2);
@@ -1225,7 +1145,7 @@
       cr = Math.cos(rad(-ui.rot)),
       sr = Math.sin(rad(-ui.rot));
     for (const e of S.enemies) {
-      if (e.on1) continue;
+      if (e.on) continue;
       const px = e.c[0],
         py = -e.c[1];
       let dx = px * cr - py * sr,
@@ -1314,43 +1234,10 @@
   function drawHitInfo() {
     ctx.save();
     ctx.translate(ui.W / 2, ui.H / 2);
-    if (S.hitMark > 0) {
-      ctx.globalAlpha = S.hitMark;
-      ctx.strokeStyle = S.headMark > 0.6 ? HOSTILE : '#fff';
-      ctx.lineWidth = 2.4;
-      ctx.rotate(Math.PI / 4);
-      for (let i = 0; i < 4; i++) {
-        ctx.rotate(Math.PI / 2);
-        ctx.beginPath();
-        ctx.moveTo(7, 0);
-        ctx.lineTo(16, 0);
-        ctx.stroke();
-      }
-      ctx.rotate(-Math.PI / 4);
-      ctx.globalAlpha = 1;
-    }
     ctx.font = '700 15px Barlow,"Arial Narrow","Malgun Gothic",sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    if (!scoped() && S.adsA < 0.2 && !S.reloading && (!online || S.hp)) {
-      const d = 5 + S.kick * 5;
-      ctx.shadowColor = '#091017';
-      ctx.shadowBlur = 3;
-      ctx.lineWidth = 1.55;
-      ctx.strokeStyle = '#fff';
-      ctx.beginPath();
-      for (let i = 0; i < 4; i++) {
-        ctx.rotate(Math.PI / 2);
-        ctx.moveTo(0, d);
-        ctx.lineTo(0, d + 6);
-      }
-      ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.beginPath();
-      ctx.arc(0, 0, 1.4, 0, TAU);
-      ctx.fill();
-    }
-    const off = scoped() ? scopeR() + 22 : 54;
+    const off = sightUp() ? Math.min(140, ui.H * 0.155) : 54;
     if (S.combo > 1) {
       ctx.fillStyle = AMBER;
       ctx.fillText('x' + S.combo, 0, -off);
@@ -1417,7 +1304,7 @@
     for (const p of S.parts) {
       const q = proj(p.p);
       if (!q) continue;
-      const s = clamp((Fw * 0.07) / -q.c[2], 1.5, 9);
+      const s = clamp((F * 0.07) / -q.c[2], 1.5, 9);
       ctx.fillStyle = 'rgba(' + p.col + ',' + p.life / p.max + ')';
       ctx.fillRect(q.x - s / 2, q.y - s / 2, s, s);
     }
@@ -1437,42 +1324,13 @@
   }
   function render() {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    // 1배 화면
-    Fw = F;
-    if (view.cam) ctx.clearRect(0, 0, W, H);
-    else drawBackdrop();
+    if (view.cam) {
+      ctx.clearRect(0, 0, W, H);
+      if (online && match) drawZone();
+    } else drawBackdrop();
     drawWorld();
-    for (const e of S.enemies) e.on1 = e.on;
     if (S.phase !== 'play') return;
-    // 조준경 안: 같은 장면을 원 안에만 확대해서 다시 그린다 (카메라 영상도 확대)
-    const k = S.adsA,
-      a = Math.max(0, (k - 0.87) / 0.13);
     if (!online || S.hp) uiSpace(drawWeapon);
-    if (a > 0) {
-      const R = scopeR(),
-        cx = W / 2,
-        cy = H / 2;
-      ctx.fillStyle = 'rgba(0,0,0,' + 0.5 * a + ')';
-      ctx.fillRect(0, 0, W, H);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, TAU);
-      ctx.clip();
-      Fw = F * ZOOM;
-      if (view.cam && video.videoWidth) {
-        const s = Math.max(W / video.videoWidth, H / video.videoHeight) * ZOOM,
-          dw = video.videoWidth * s,
-          dh = video.videoHeight * s;
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, W, H);
-        try {
-          ctx.drawImage(video, W / 2 - dw / 2, H / 2 - dh / 2, dw, dh);
-        } catch (e) {}
-      } else drawBackdrop();
-      drawWorld();
-      ctx.restore();
-      Fw = F;
-    }
     if (S.hurt > 0) {
       const g = ctx.createRadialGradient(
         W / 2,
@@ -1497,7 +1355,6 @@
       }
     }
     uiSpace(() => {
-      if (a > 0) drawScope(a);
       drawArrows();
       drawHitInfo();
     });
@@ -1636,6 +1493,7 @@
     const t0 = performance.now();
     return new Promise((res) => {
       (function chk() {
+        if (token !== session) return res(false);
         if (view.gyroSeen) return res(true);
         if (performance.now() - t0 > 900) return res(false);
         setTimeout(chk, 50);
@@ -1675,6 +1533,7 @@
       $('pvpWins').textContent = wins;
     }
     if (id === 'solo') chooseSolo(soloCamera);
+    if (id === 'party') chooseParty(partyCamera);
     $('modal').firstElementChild.scrollTop = 0;
     $(id === 'room' ? 'share' : 'closePanel').focus({ preventScroll: true });
   }
@@ -1688,13 +1547,19 @@
   }
   function closeCurrent() {
     if (openPanel === 'room') return;
-    if (openPanel === 'party' && connection) {
-      connection.close();
-      connection = null;
-      setBusy(false);
+    if (openPanel === 'party' && (connection || $('createBtn').disabled)) {
+      return exitToMenu();
     }
     if (openPanel === 'solo' && $('startBtn').disabled) return exitToMenu();
     closePanel();
+  }
+  function chooseParty(cam) {
+    partyCamera = cam;
+    $('partyAr').setAttribute('aria-pressed', String(cam));
+    $('partyYard').setAttribute('aria-pressed', String(!cam));
+    $('partyNote').textContent = cam
+      ? '방을 만들거나 참가하면 카메라와 동작 센서 권한을 요청합니다. 영상은 내 기기에만 보입니다. 제자리에서 플레이하세요.'
+      : '카메라 없이 제7 보급기지에서 대전합니다. AR을 선택한 친구와도 같은 방에서 플레이할 수 있습니다.';
   }
   function chooseSolo(cam) {
     soloCamera = cam;
@@ -1708,30 +1573,51 @@
         : '시작 시 후면 카메라와 동작 센서 권한을 요청합니다. 영상은 내 기기에서만 표시됩니다. 주변이 트인 곳에서 제자리에 서서 플레이하세요.'
       : '드래그로 시점을 움직이고, 화면을 짧게 눌러 발사하세요. 카메라는 사용하지 않습니다.';
   }
+  async function prepareAR(token) {
+    sensorsTried = true;
+    const [g, c] = await Promise.all([startGyro(token), startCamera(token)]);
+    if (token !== session) return false;
+    if (!g || !c) window.removeEventListener('deviceorientation', onOrient, true);
+    view.mode = c && g ? 'gyro' : 'drag';
+    view.cam = c;
+    document.body.classList.toggle('cam-on', c);
+    if (c) {
+      const stream = video.srcObject;
+      stream?.getVideoTracks()[0]?.addEventListener(
+        'ended',
+        () => {
+          if (video.srcObject !== stream) return;
+          stopSensors();
+          setDragQ();
+          if (openPanel === 'room') updateRoomMode();
+          if (S.phase === 'play') {
+            $('modeChip').textContent = '제7 보급기지 · 드래그 조준';
+            toast('카메라 연결이 끊어져 가상 배경으로 전환했습니다.');
+          }
+        },
+        { once: true }
+      );
+      if (navigator.wakeLock)
+        navigator.wakeLock
+          .request('screen')
+          .then((w) => {
+            if (view.cam && video.srcObject === stream) wake = w;
+            else w.release();
+          })
+          .catch(() => {});
+    }
+    return true;
+  }
   async function begin() {
     if ($('startBtn').disabled) return;
     sfx.init();
     const token = ++session;
     if (soloCamera && !sensorsTried) {
-      sensorsTried = true;
       $('startBtn').disabled = true;
       $('startBtn').querySelector('span').textContent = '권한 확인 중…';
-      const [g, c] = await Promise.all([startGyro(token), startCamera(token)]);
-      if (token !== session) return;
+      if (!(await prepareAR(token))) return;
       $('startBtn').disabled = false;
       $('startBtn').querySelector('span').textContent = '작전 시작';
-      if (!g) window.removeEventListener('deviceorientation', onOrient, true);
-      view.mode = g ? 'gyro' : 'drag';
-      view.cam = c;
-      document.body.classList.toggle('cam-on', c);
-      if (c && navigator.wakeLock)
-        navigator.wakeLock
-          .request('screen')
-          .then((w) => {
-            if (view.cam) wake = w;
-            else w.release();
-          })
-          .catch(() => {});
     }
     $('modeChip').textContent =
       (view.cam ? 'AR' : '제7 보급기지') + '  ·  ' + (view.mode === 'gyro' ? '자이로 조준' : '드래그 조준');
@@ -1741,11 +1627,20 @@
     else if (view.cam && view.mode !== 'gyro') toast('동작 센서를 사용할 수 없어 드래그로 조준합니다.');
   }
   function setBusy(b) {
-    for (const id of ['joinBtn', 'createBtn', 'name', 'code']) $(id).disabled = b;
+    for (const id of ['joinBtn', 'createBtn', 'name', 'code', 'partyAr', 'partyYard']) $(id).disabled = b;
     notice(b ? '방에 연결하고 있습니다…' : '');
   }
-  function join(create) {
-    if (connection) return;
+  function updateRoomMode() {
+    $('panelTag').textContent = view.cam ? 'AR  /  CAMERA ON' : 'DEPOT 07';
+    $('roomStatus').textContent = view.cam
+      ? 'AR 카메라 켜짐 · ' +
+        (view.mode === 'gyro' ? '휴대폰을 수평으로 들고 시작하세요.' : '드래그로 조준하세요.')
+      : partyCamera
+        ? '카메라를 사용할 수 없어 가상 배경으로 진행합니다.'
+        : '가상 배경 · 드래그 조준';
+  }
+  async function join(create) {
+    if (connection || $('createBtn').disabled) return;
     const name = FieldArena.safeName($('name').value),
       code = create ? '' : $('code').value.trim().toUpperCase();
     if (!name) {
@@ -1762,6 +1657,12 @@
     savedName = name;
     save();
     setBusy(true);
+    const token = ++session;
+    if (partyCamera) {
+      notice('카메라와 동작 센서 권한을 확인하고 있습니다…');
+      if (!(await prepareAR(token))) return;
+      notice('방에 연결하고 있습니다…');
+    }
     try {
       connection = FieldArena.connect({
         name,
@@ -1772,6 +1673,7 @@
             setBusy(false);
             if (S.phase !== 'menu') return;
             if (openPanel !== 'room') panel('room');
+            updateRoomMode();
             $('roomCode').textContent = info.room;
             $('seatCount').textContent = info.roster.length + ' / 6';
             $('share').querySelector('span').textContent =
@@ -1806,6 +1708,7 @@
             connection = null;
             setBusy(false);
             if (S.phase === 'over') {
+              stopSensors();
               roomInfo = null;
               $('againBtn').hidden = true;
               $('overNote').hidden = false;
@@ -1820,6 +1723,7 @@
         },
       });
     } catch (err) {
+      stopSensors();
       setBusy(false);
       notice('이 브라우저에서는 대전 연결을 시작할 수 없습니다. 최신 Chrome 또는 Safari를 이용해 주세요.');
     }
@@ -1850,9 +1754,8 @@
     connection.send({
       x: playing ? Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + stick.x : 0,
       y: playing ? Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + stick.y : 0,
-      az: view.az,
-      el: view.pitch,
-      ads: scoped(),
+      ...viewDir(),
+      ads: sightUp(),
       fire: playing && S.holding,
       tap: playing && tap,
       reload: playing && requestReload,
@@ -1866,12 +1769,17 @@
       localId = id;
       lastCountdown = -1;
       match = null;
-      view.cam = false;
-      view.mode = 'drag';
+      if (view.mode === 'gyro' && view.gq) {
+        view.q = view.gq;
+        heading = qEulerYXZ(0, wrap(viewDir().az - me.az), 0);
+      }
       startGame(true);
-      view.az = wrap(me.az);
-      view.pitch = -0.025;
-      setDragQ();
+      if (view.mode === 'drag') {
+        view.az = wrap(me.az);
+        view.pitch = -0.025;
+        setDragQ();
+      }
+      prevAz = viewDir().az;
       sendControl();
     }
     if (!online) return;
@@ -1884,11 +1792,8 @@
       vib(10);
     }
     if (me.hits > S.hits) {
-      S.hitMark = 1;
-      if (me.head) {
-        S.headMark = 1;
-        sfx.head();
-      } else sfx.hit();
+      if (me.head) sfx.head();
+      else sfx.hit();
     }
     if (me.kills > S.kills) {
       sfx.kill();
@@ -2026,6 +1931,8 @@
       }
     };
     $('orientBtn3').onclick = cycleOrient;
+    $('partyAr').onclick = () => chooseParty(true);
+    $('partyYard').onclick = () => chooseParty(false);
     $('depotBtn').onclick = () => chooseSolo(false);
     $('arBtn').onclick = () => chooseSolo(true);
     $('createBtn').onclick = () => join(true);
@@ -2124,7 +2031,7 @@
       sr = Math.sin(rad(-ui.rot)),
       dx = px * cr - py * sr,
       dy = px * sr + py * cr; // 페이지 좌표의 이동량을 UI 방향으로 돌린다
-    const sens = (DRAG_SENS * sensitivity) / 100 / (scoped() ? ZOOM : 1); // 조준경 안에서는 배율만큼 천천히 움직인다
+    const sens = ((DRAG_SENS * sensitivity) / 100) * (sightUp() ? 0.6 : 1);
     view.az = wrap(view.az - (dx / F) * sens);
     view.pitch = clamp(view.pitch + (dy / F) * sens, rad(-70), rad(80));
     setDragQ();
@@ -2218,7 +2125,7 @@
     else if (e.code === 'KeyF' && !e.repeat) toggleAds();
     else if (view.mode === 'drag' && e.code.startsWith('Arrow')) {
       e.preventDefault();
-      const s = (rad(3) * (sensitivity / 100)) / (scoped() ? ZOOM : 1);
+      const s = (rad(sightUp() ? 0.55 : 3) * sensitivity) / 100;
       if (e.code === 'ArrowLeft') view.az = wrap(view.az - s);
       else if (e.code === 'ArrowRight') view.az = wrap(view.az + s);
       else if (e.code === 'ArrowUp') view.pitch = clamp(view.pitch + s, rad(-70), rad(80));

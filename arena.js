@@ -39,7 +39,21 @@
       return (p.x + dx * t - c.x) ** 2 + (p.z + dz * t - c.z) ** 2 < c.r * c.r;
     });
   }
-  const createSimulation = (roster, now, random = Math.random) => {
+  // One ray through the viewport centre for solo and multiplayer, raised or lowered.
+  // Coordinates are relative to the observer in the virtual field.
+  const eye = 1.6;
+  function intersect(dx, dz, az, el, h = 1.76, bulk = 1) {
+    const d = dx * Math.sin(az) - dz * Math.cos(az);
+    if (d <= 0) return null;
+    const height = eye + d * Math.tan(el);
+    if (height < 0 || height > h) return null;
+    const head = height > 0.86 * h;
+    const halfWidth = ((head ? 0.15 : height < 0.44 * h ? 0.205 : 0.287) * bulk * h) / 1.76;
+    if (Math.abs(dx * Math.cos(az) + dz * Math.sin(az)) > halfWidth + Math.min(0.045, d * 0.0025))
+      return null;
+    return { d, head, x: Math.sin(az) * d, y: height - eye, z: -Math.cos(az) * d };
+  }
+  const createSimulation = (roster, now) => {
     const start = now + 3000;
     let previous = start,
       finished = false,
@@ -84,23 +98,20 @@
       const p = units.find((p) => p.id === id);
       if (!p?.hp || !c || typeof c !== 'object' || finished) return;
       p.az = clamp(c.az, -Math.PI, Math.PI);
-      p.el = clamp(c.el, -1.25, 1.4);
+      p.el = clamp(c.el, -Math.PI / 2, Math.PI / 2);
       p.cmd = {
         x: clamp(c.x, -1, 1),
         y: clamp(c.y, -1, 1),
         ads: !!c.ads,
         fire: !!c.fire,
-        tap: !!c.tap || !!p.cmd?.tap,
+        // A later movement packet in this tick must not redirect a tap.
+        tap: p.cmd?.tap || (c.tap ? { az: p.az, el: p.el } : null),
         reload: !!c.reload || !!p.cmd?.reload,
       };
       p.seen = time;
     }
     function shoot(p, t) {
-      const aim = p.cmd.ads,
-        spread = aim ? 0 : 0.027 * Math.sqrt(random()),
-        a = random() * Math.PI * 2;
-      const az = p.az + spread * Math.cos(a),
-        el = p.el + spread * Math.sin(a);
+      const { az, el } = p.cmd.tap || p;
       let target = null,
         near = Infinity,
         head = false;
@@ -110,23 +121,11 @@
       if (!p.ammo) p.reloadEnd = t + reloadTime;
       for (const e of live()) {
         if (e === p) continue;
-        const dx = e.x - p.x,
-          dz = e.z - p.z,
-          d = dx * Math.sin(az) - dz * Math.cos(az);
-        if (d <= 0 || d >= near) continue;
-        const height = 1.6 + d * Math.tan(el);
-        const off = Math.abs(dx * Math.cos(az) + dz * Math.sin(az));
-        if (
-          height < 0 ||
-          height > 1.78 ||
-          off > (height > 1.51 ? 0.155 : height < 0.78 ? 0.205 : 0.3) + Math.min(0.09, d * 0.005)
-        )
-          continue;
-        const impact = { x: p.x + Math.sin(az) * d, z: p.z - Math.cos(az) * d };
-        if (obstructed(p, impact)) continue;
+        const hit = intersect(e.x - p.x, e.z - p.z, az, el);
+        if (!hit || hit.d >= near || obstructed(p, { x: p.x + hit.x, z: p.z + hit.z })) continue;
         target = e;
-        near = d;
-        head = height > 1.51;
+        near = hit.d;
+        head = hit.head;
       }
       if (target) {
         p.hits++;
@@ -597,6 +596,8 @@
     };
   }
   globalThis.FieldArena = {
+    eye,
+    intersect,
     connect,
     createSimulation,
     validCode,

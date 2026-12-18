@@ -4,15 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#10161a" />
-    <meta
-      name="description"
-      content="CAMFIGHT | 친구와 함께하는 2~6인 서바이벌과 카메라로 즐기는 AR 웨이브 디펜스"
-    />
+    <meta name="description" content="CAMFIGHT | 카메라로 즐기는 2~6인 AR 서바이벌과 솔로 웨이브 디펜스" />
     <title>CAMFIGHT · Tactical Survival</title>
     <link rel="icon" type="image/svg+xml" href="assets/cf.svg" />
     <link rel="preload" as="image" href="assets/field.webp" />
 
-    <link rel="stylesheet" href="field.css" />
+    <link rel="stylesheet" href="field.css?v=5" />
   </head>
   <body>
     <svg
@@ -33,6 +30,10 @@
           <circle cx="12" cy="12" r="8.1" />
           <path d="M12 1v5m0 12v5M1 12h5m12 0h5" />
           <circle cx="12" cy="12" r="1" />
+        </symbol>
+        <symbol id="reflex" viewBox="0 0 24 24">
+          <path d="M4 16V9C4 5 7 3 12 3s8 2 8 6v7M3 16h18v4H3z" />
+          <circle cx="12" cy="10" r="1.7" fill="#ff512b" stroke="none" />
         </symbol>
         <symbol id="sound" viewBox="0 0 24 24">
           <path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 010 8m3-11a10 10 0 010 14" />
@@ -100,7 +101,7 @@
           </div>
           <div class="modes">
             <button id="partyBtn" class="mode primary" data-open="party">
-              <svg><use href="#crew" /></svg><b>친구와 대전</b><span>2–6인</span>
+              <svg><use href="#crew" /></svg><b>친구와 대전</b><span>AR · 2–6인</span>
             </button>
             <button id="soloBtn" class="mode" data-open="solo">
               <svg><use href="#cross" /></svg><b>혼자 생존</b><span>1인</span>
@@ -125,7 +126,10 @@
             </div>
             <h2 id="panelTitle"></h2>
             <div class="pane" id="party" hidden>
-              <p>마지막까지 살아남은 한 명이 승리합니다. 방을 만들거나 친구에게 받은 코드를 입력하세요.</p>
+              <div class="select" role="group" aria-label="내 대전 화면">
+                <button id="partyAr" aria-pressed="true">AR 카메라</button>
+                <button id="partyYard" aria-pressed="false">가상 배경</button>
+              </div>
               <label for="name">닉네임</label
               ><input id="name" maxlength="12" placeholder="닉네임 입력" autocomplete="nickname" />
               <button class="go" id="createBtn">
@@ -146,9 +150,7 @@
                   /><button class="alt" id="joinBtn">참가하기</button>
                 </div>
               </form>
-              <p class="fine">
-                친구 대전은 인터넷과 P2P 연결을 사용합니다. 카메라와 마이크는 사용하지 않습니다.
-              </p>
+              <p class="fine" id="partyNote"></p>
             </div>
             <div class="pane" id="room" hidden>
               <div class="row invite">
@@ -161,7 +163,10 @@
               <ol id="players"></ol>
               <button id="launch" class="go">대전 시작</button>
               <button class="alt" id="leave">방 나가기</button>
-              <p id="waitNote" class="fine"></p>
+              <div id="waitBlock" class="fine">
+                <div id="roomStatus"></div>
+                <p id="waitNote"></p>
+              </div>
             </div>
             <div class="pane" id="solo" hidden>
               <p>
@@ -200,7 +205,10 @@
             <div class="pane" id="guide" hidden>
               <dl class="manual">
                 <dt>조준</dt>
-                <dd>화면을 드래그하세요. 조준 버튼이나 마우스 오른쪽 버튼, F 키로 2.5배 확대합니다.</dd>
+                <dd>
+                  AR에서는 휴대폰을 돌리고, 그 외에는 화면을 드래그하세요. 조준 버튼이나 우클릭, F 키로
+                  레드도트를 올리세요. 일반 사격도 화면 중앙에 맞습니다.
+                </dd>
                 <dt>발사</dt>
                 <dd>
                   화면을 짧게 누르면 한 발, 발사 버튼이나 스페이스바를 길게 누르면 연사합니다. 발사 버튼을
@@ -208,8 +216,8 @@
                 </dd>
                 <dt>친구 대전</dt>
                 <dd>
-                  왼쪽 스틱 또는 WASD로 이동하세요. 드럼통 뒤에 숨을 수 있습니다. 레이더의 흰 원 안에서
-                  마지막까지 살아남으세요.
+                  제자리에서 왼쪽 스틱 또는 WASD로 이동하세요. 카메라 위에 친구의 캐릭터와 엄폐물이
+                  표시됩니다. 레이더의 흰 원 안에서 마지막까지 살아남으세요.
                 </dd>
                 <dt>혼자 생존</dt>
                 <dd>
@@ -266,7 +274,7 @@
         <div id="stick" hidden aria-label="이동 스틱"><i></i></div>
         <div class="bottom">
           <button id="adsBtn" aria-label="조준" aria-pressed="false">
-            <svg><use href="#cross" /></svg><span>조준</span>
+            <svg><use href="#reflex" /></svg><span>조준</span>
           </button>
           <button id="reloadBtn" aria-label="장전">
             <svg><use href="#bullet" /></svg><b id="ammoNum">30</b><span> / 30</span><i></i>
@@ -279,8 +287,8 @@
     </div>
     <script src="vendor/rig-core.min.js"></script>
     <script src="vendor/peerjs.min.js"></script>
-    <script src="weapon.js"></script>
-    <script src="arena.js?v=4.1"></script>
-    <script src="game.js?v=4.1"></script>
+    <script src="weapon.js?v=5"></script>
+    <script src="arena.js?v=5"></script>
+    <script src="game.js?v=5"></script>
   </body>
 </html>
