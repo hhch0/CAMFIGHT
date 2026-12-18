@@ -657,8 +657,15 @@
     rig.add(flash);
     let size = '',
       lost = false;
-    canvas.addEventListener('webglcontextlost', () => {
+    // Browsers can take the WebGL context away on rotation or when the tab is
+    // backgrounded. Fall back while it is gone, then return to the live model.
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
       lost = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      lost = false;
+      size = '';
     });
     function draw(ctx, w, h, ads, t, kick, reload, beam, sway = 0) {
       if (lost) return false;

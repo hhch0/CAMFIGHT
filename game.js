@@ -117,6 +117,9 @@
       ? { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.min(r.width, r.height) / 2 - 2 }
       : null;
     if (view.mode === 'drag') setDragQ();
+    // 회전·크기 변경 직후의 끊김은 기기 성능 탓이 아니므로 느린 프레임으로 세지 않는다.
+    settleUntil = performance.now() + 2500;
+    slowFrames = 0;
   }
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -870,7 +873,7 @@
       img.ok = true;
     };
     img.src =
-      'assets/' + src + '.webp' + (['hip', 'portrait', 'optic', 'scope-tall'].includes(src) ? '?v=5' : '');
+      'assets/' + src + '.webp' + (['hip', 'portrait', 'optic', 'scope-tall'].includes(src) ? '?v=5.1' : '');
     return img;
   }
   const IMG = {
@@ -885,7 +888,8 @@
   const sightUp = () => S.adsA > 0.88;
   let rig = null,
     attempted = false,
-    slowFrames = 0;
+    slowFrames = 0,
+    settleUntil = 0;
   function ensureWeapon() {
     if (attempted) return;
     attempted = true;
@@ -2144,6 +2148,7 @@
   document.addEventListener('visibilitychange', () => {
     resetControls();
     if (document.hidden) pause();
+    else settleUntil = performance.now() + 2500;
   });
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 250));
@@ -2158,7 +2163,9 @@
       S.t += dt;
       // Use baked poses when software rendering would stall the game loop.
       if (rig && S.t > 0.45 && document.visibilityState === 'visible') {
-        slowFrames = delta > 78 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
+        // A rotation or resize reallocates the WebGL buffer. That stall says nothing
+        // about the device, so it must not switch the weapon to the baked poses.
+        slowFrames = now < settleUntil ? 0 : delta > 78 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
         if (slowFrames > 7 && IMG.hip.ok && IMG.portrait.ok && IMG.ads.ok && IMG.adsTall.ok) {
           rig.dispose();
           rig = null;
