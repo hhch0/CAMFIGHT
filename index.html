@@ -1,820 +1,286 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>CAMFIGHT</title>
-<meta name="claude:search" content="카메라 화면 속으로 가상의 적 병사가 걸어 들어오는 1인용 AR 슈팅 게임 프로토타입. 폰을 돌려 조준하고 조준 버튼으로 조준경을 들여다보고 쏘며 웨이브를 버틴다. 세로와 가로 화면을 모두 지원하고 일시정지와 나가기가 있다. 어두운 화면에 호박색 HUD와 스텐실 글꼴을 쓴다. 레이저 태그, 서바이벌 게임, FPS 싱글 모드.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@500;700&family=Saira+Condensed:wght@600;700&family=Saira+Stencil+One&display=swap" rel="stylesheet">
-<style>
-/* 한 가지 세계: 야전 장비 표식. 어두운 바탕, 호박색 조준 표식, 적은 붉은 계열. 화면 중앙은 조준점에 비우고, UI 전체는 폰을 쥔 방향에 맞춰 통째로 돌린다. */
-:root{
-  color-scheme:dark;
-  --ink:#0a0f14; --plate:rgba(10,15,20,.66); --line:rgba(239,233,220,.2);
-  --bone:#efe9dc; --dim:#9aa3a0; --amber:#ffad1f; --hostile:#ff3b5c; --vital:#58e0b5;
-  --display:"Saira Stencil One","Saira Condensed","Arial Narrow",Impact,sans-serif;
-  --hud:"Saira Condensed","Arial Narrow","Gothic A1",sans-serif;
-  --body:"Gothic A1","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
-}
-html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--ink);color:var(--bone);font-family:var(--body);font-size:15px;line-height:1.5;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-[hidden]{display:none!important}
-button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:2px solid var(--bone);outline-offset:3px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
-</head>
-<body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10161a" />
+    <meta
+      name="description"
+      content="CAMFIGHT | 친구와 함께하는 2~6인 서바이벌과 카메라로 즐기는 AR 웨이브 디펜스"
+    />
+    <title>CAMFIGHT · Tactical Survival</title>
+    <link rel="icon" type="image/svg+xml" href="assets/cf.svg" />
+    <link rel="preload" as="image" href="assets/field.webp" />
 
-<style>
-#cam,#view{position:fixed;inset:0;width:100%;height:100%}
-#cam{object-fit:cover;display:none;background:#000}
-body.cam-on #cam{display:block}
-#view{touch-action:none}
-#probe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-/* UI 상자: 가로로 쥐었는데 페이지가 세로로 고정돼 있으면 90도 돌려서 그린다 */
-#ui{position:fixed;left:50%;top:50%;z-index:3;width:var(--uw,100%);height:var(--uh,100%);transform:translate(-50%,-50%) rotate(var(--rot,0deg));pointer-events:none;
-  --pt:var(--it,env(safe-area-inset-top));--pr:var(--ir,env(safe-area-inset-right));--pb:var(--ib,env(safe-area-inset-bottom));--pl:var(--il,env(safe-area-inset-left))}
-</style>
-<video id="cam" playsinline muted autoplay aria-hidden="true"></video>
-<canvas id="view" aria-label="게임 화면"></canvas>
-<div id="probe"></div>
-
-<div id="ui">
-
-<style>
-.sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;box-sizing:border-box;max-width:480px;max-height:100%;overflow-y:auto;pointer-events:auto;display:flex;flex-direction:column;gap:12px;
-  padding:56px calc(20px + var(--pr)) calc(20px + var(--pb)) calc(20px + var(--pl));
-  background:linear-gradient(to top,rgba(10,15,20,.97) 72%,rgba(10,15,20,0))}
-.sheet::before{content:"";flex:none;width:72px;height:6px;background:repeating-linear-gradient(-45deg,var(--amber) 0 7px,transparent 7px 14px)}
-.eyebrow{margin:0;font:600 13px/1 var(--hud);letter-spacing:.14em;color:var(--amber)}
-.sheet h1{margin:0;font:400 clamp(46px,14vw,64px)/.92 var(--display);letter-spacing:.01em}
-.sheet h2{margin:0;font:700 22px/1.25 var(--body);text-wrap:balance}
-.lede{margin:0;max-width:30em;color:var(--bone)}
-.steps{margin:2px 0 0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:7px;font-size:14px;color:var(--dim)}
-.steps li{counter-increment:s;display:grid;grid-template-columns:22px 34px 1fr;gap:6px;align-items:baseline}
-.steps li::before{content:counter(s);font:700 15px/1 var(--hud);color:var(--amber)}
-.steps b{color:var(--bone);font-weight:700}
-.note{margin:2px 0 0;padding:8px 10px;border-left:2px solid var(--amber);background:rgba(255,173,31,.08);font-size:13px;color:var(--bone)}
-.go{flex:none;margin-top:4px;min-height:54px;border:0;background:var(--amber);color:#14100a;font:700 18px/1 var(--body);letter-spacing:.04em;
-  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
-.go:active{transform:translateY(1px);filter:brightness(.92)}
-.go:disabled{opacity:.6}
-.alt{flex:1;min-height:46px;border:1px solid var(--line);background:rgba(239,233,220,.06);color:var(--bone);font:700 14px/1.2 var(--body);padding:0 10px}
-.alt:active{background:rgba(239,233,220,.16)}
-.row{display:flex;gap:8px;flex:none}
-.fine{margin:0;font-size:12px;color:var(--dim)}
-.stats{margin:0;display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
-.stats div{background:rgba(10,15,20,.92);padding:10px 12px}
-.stats dt{font:600 12px/1 var(--hud);letter-spacing:.12em;color:var(--dim)}
-.stats dd{margin:4px 0 0;font:700 30px/1 var(--hud);font-variant-numeric:tabular-nums}
-/* 가로 화면: 왼쪽 아래 상자 */
-#ui.land .sheet{left:calc(16px + var(--pl));right:auto;bottom:calc(14px + var(--pb));width:min(440px,58%);max-height:calc(100% - 28px - var(--pb) - var(--pt));padding:22px;background:rgba(10,15,20,.93);border:1px solid var(--line)}
-#ui.land .stats{grid-template-columns:repeat(4,1fr)} #ui.land .stats dd{font-size:24px}
-#ui.short .sheet{gap:8px;padding:16px} #ui.short .steps{display:none} #ui.short .sheet h1{font-size:40px}
-</style>
-<section id="start" class="sheet" aria-labelledby="ttl">
-  <p class="eyebrow">싱글 모드 프로토타입 · V3</p>
-  <h1 id="ttl">CAMFIGHT</h1>
-  <p class="lede">카메라 화면 속으로 걸어 들어오는 가상의 적을 쓰러뜨리고, 웨이브를 최대한 오래 버티세요.</p>
-  <ol class="steps">
-    <li><b>찾기</b><span>가장자리 화살표와 레이더가 적의 방향을 알려줍니다. 붉은 고리가 조여드는 적이 곧 쏩니다.</span></li>
-    <li><b>조준</b><span>조준 버튼으로 조준경을 켜고 십자선 중앙을 적에게 맞춥니다. 머리는 피해가 3배입니다.</span></li>
-    <li><b>발사</b><span>누르고 있으면 연사됩니다. 조준경 없이 쏘면 탄이 퍼집니다.</span></li>
-  </ol>
-  <p id="envNote" class="note">시작하면 카메라와 동작 센서 권한을 묻습니다.</p>
-  <button id="startBtn" class="go" type="button">작전 시작</button>
-  <p class="fine">폰을 옆으로 눕히면 가로 화면으로 바뀝니다. 주변이 트인 곳에서 제자리에 서서 플레이하세요.</p>
-</section>
-
-<section id="over" class="sheet" aria-labelledby="overTitle" hidden>
-  <p class="eyebrow">작전 종료</p>
-  <h2 id="overTitle">웨이브 1에서 쓰러졌습니다</h2>
-  <dl class="stats">
-    <div><dt>점수</dt><dd id="oScore">0</dd></div>
-    <div><dt>처치</dt><dd id="oKills">0</dd></div>
-    <div><dt>명중률</dt><dd id="oAcc">0%</dd></div>
-    <div><dt>최고 기록</dt><dd id="oBest">0</dd></div>
-  </dl>
-  <button id="againBtn" class="go" type="button">다시 시작</button>
-  <div class="row"><button id="overExitBtn" class="alt" type="button">처음 화면으로</button></div>
-</section>
-
-<section id="pause" class="sheet" aria-labelledby="pauseTitle" hidden>
-  <p class="eyebrow">일시정지</p>
-  <h2 id="pauseTitle">잠시 멈췄습니다</h2>
-  <button id="resumeBtn" class="go" type="button">계속하기</button>
-  <div class="row">
-    <button id="orientBtn2" class="alt" type="button">화면 자동</button>
-    <button id="sndBtn2" class="alt" type="button">소리 켜짐</button>
-  </div>
-  <div class="row"><button id="exitBtn" class="alt" type="button">게임 끝내고 처음 화면으로</button></div>
-  <p class="fine">처음 화면으로 나가면 카메라도 꺼집니다.</p>
-</section>
-
-<style>
-#hud{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;box-sizing:border-box;
-  padding:calc(10px + var(--pt)) calc(12px + var(--pr)) calc(18px + var(--pb)) calc(12px + var(--pl))}
-.top{display:grid;grid-template-columns:1fr auto auto;gap:6px}
-.plate{background:var(--plate);padding:7px 10px 8px;display:flex;flex-direction:column;gap:5px;min-width:0;
-  clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,0 100%)}
-.lbl{font:600 11px/1 var(--hud);letter-spacing:.16em;color:var(--dim)}
-.plate b{font:700 24px/1 var(--hud);font-variant-numeric:tabular-nums}
-.vit .bars{display:flex;align-items:center;gap:8px}
-.bar{flex:1;height:8px;background:rgba(239,233,220,.16)}
-.bar i{display:block;height:100%;width:100%;background:var(--vital);transition:width .15s linear}
-.vit.low .bar i{background:var(--hostile)} .vit.low b{color:var(--hostile)}
-.sco{text-align:right;min-width:74px}
-.sub{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-top:6px}
-.chips{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-#ui.land .chips{flex-direction:row;flex-wrap:wrap}
-.chip{background:var(--plate);border:0;padding:6px 10px;font:500 12px/1.2 var(--body);color:var(--bone)}
-button.chip{pointer-events:auto;border-left:2px solid var(--amber);min-height:30px;touch-action:none}
-#radarSlot{flex:none;width:92px;height:92px}
-#ui.land #radarSlot{width:78px;height:78px}
-#banner{position:absolute;left:0;right:0;top:24%;display:flex;flex-direction:column;align-items:center;gap:2px;opacity:0;transition:opacity .3s}
-#banner.show{opacity:1}
-#banner strong{font:400 44px/1 var(--display);letter-spacing:.04em;color:var(--amber);text-shadow:0 2px 0 rgba(0,0,0,.55)}
-#banner span{font:700 14px/1.3 var(--body);background:var(--plate);padding:3px 10px}
-#toast{position:absolute;left:12px;right:12px;bottom:150px;margin:0 auto;max-width:360px;background:rgba(10,15,20,.9);border-left:2px solid var(--amber);padding:9px 12px;font-size:13px;opacity:0;transition:opacity .3s}
-#ui.land #toast{bottom:14px}
-#toast.show{opacity:1}
-.bottom{display:flex;justify-content:space-between;align-items:flex-end}
-.rnd{pointer-events:auto;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:none}
-.lgroup{display:flex;align-items:flex-end;gap:10px}
-#adsBtn{width:88px;height:88px;border:2px solid var(--bone);background:rgba(10,15,20,.55);font:700 17px/1 var(--body);color:var(--bone);letter-spacing:.06em}
-#adsBtn.on{background:var(--bone);color:#14100a}
-#reloadBtn{--p:0;width:70px;height:70px;border:0;font:700 12px/1 var(--body);color:var(--dim);
-  background:radial-gradient(closest-side,rgba(10,15,20,.82) 84%,transparent 86%),conic-gradient(var(--amber) calc(var(--p)*1turn),rgba(239,233,220,.22) 0)}
-#reloadBtn b{font:700 26px/1 var(--hud);color:var(--bone);font-variant-numeric:tabular-nums}
-#reloadBtn.empty b{color:var(--hostile)}
-#fireBtn{width:104px;height:104px;border:3px solid var(--amber);background:rgba(255,173,31,.16);font:700 20px/1 var(--body);color:var(--bone);letter-spacing:.08em}
-#fireBtn:active{background:rgba(255,173,31,.4)}
-</style>
-<div id="hud" hidden>
-  <div>
-    <div class="top">
-      <div class="plate vit" id="vit"><span class="lbl">HP</span><div class="bars"><div class="bar"><i id="hpFill"></i></div><b id="hpNum">100</b></div></div>
-      <div class="plate"><span class="lbl">WAVE</span><b id="waveNum">1</b></div>
-      <div class="plate sco"><span class="lbl">SCORE</span><b id="scoreNum">0</b></div>
-    </div>
-    <div class="sub">
-      <div class="chips">
-        <button id="pauseBtn" class="chip" type="button">일시정지</button>
-        <button id="orientBtn" class="chip" type="button">화면 자동</button>
-        <span id="modeChip" class="chip">드래그 조준</span>
+    <link rel="stylesheet" href="field.css" />
+  </head>
+  <body>
+    <svg
+      style="position: absolute; width: 0; height: 0"
+      aria-hidden="true"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <symbol id="crew" viewBox="0 0 24 24">
+          <circle cx="9" cy="7.5" r="3.4" />
+          <path d="M2 20v-1.6a6.9 5.2 0 0113.8 0V20M16 4.5a3.4 3.4 0 010 6.5m2 2.5a5.5 5 0 014 5V20" />
+        </symbol>
+        <symbol id="person" viewBox="0 0 24 24">
+          <circle cx="12" cy="7.5" r="3.6" />
+          <path d="M4.5 21v-1.5a7.5 5.8 0 0115 0V21" />
+        </symbol>
+        <symbol id="cross" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.1" />
+          <path d="M12 1v5m0 12v5M1 12h5m12 0h5" />
+          <circle cx="12" cy="12" r="1" />
+        </symbol>
+        <symbol id="sound" viewBox="0 0 24 24">
+          <path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 010 8m3-11a10 10 0 010 14" />
+        </symbol>
+        <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6l-6 6" /></symbol>
+        <symbol id="full" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6" /></symbol>
+        <symbol id="gear" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3.5" />
+          <path
+            d="M9.8 2h4.4l.6 2.6 2.4 1.3 2.5-.8 2.1 3.7-1.9 1.9v2.6l1.9 1.9-2.1 3.7-2.5-.8-2.4 1.3-.6 2.6H9.8l-.6-2.6-2.4-1.3-2.5.8-2.1-3.7 1.9-1.9v-2.6L2.2 8.8l2.1-3.7 2.5.8 2.4-1.3z"
+          />
+        </symbol>
+        <symbol id="book" viewBox="0 0 24 24">
+          <path d="M12 6c-4-2-7-2-10-1v14c3-1 6-1 10 1 4-2 7-2 10-1V5c-3-1-6-1-10 1zM12 6v14" />
+        </symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19" /></symbol>
+        <symbol id="copy" viewBox="0 0 24 24">
+          <rect x="9" y="9" width="12" height="12" rx="2" />
+          <path d="M15 6V3H3v12h3" />
+        </symbol>
+        <symbol id="play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9z" fill="currentColor" /></symbol>
+        <symbol id="pauseIcon" viewBox="0 0 24 24"><path d="M7.5 4v16M16.5 4v16" stroke-width="4" /></symbol>
+        <symbol id="pin" viewBox="0 0 24 24">
+          <path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 1116 0z" />
+          <circle cx="12" cy="10" r="2.6" />
+        </symbol>
+        <symbol id="bullet" viewBox="0 0 24 24">
+          <path d="M4 17V7l2-4 2 4v10zm8 0V7l2-4 2 4v10zM4 20h4m4 0h4M4 8h4m4 0h4" />
+        </symbol>
+        <symbol id="medal" viewBox="0 0 24 24">
+          <path d="M7 4h10v5c0 9-10 9-10 0zm10 2h4c0 6-3 6-5 6M7 6H3c0 6 3 6 5 6m4 4v4m-5 1h10" />
+        </symbol>
+        <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" /></symbol>
+      </defs>
+    </svg>
+    <video id="cam" playsinline muted autoplay aria-hidden="true"></video>
+    <canvas id="view" aria-label="게임 화면"></canvas>
+    <div id="probe"></div>
+    <div id="ui">
+      <section id="start" aria-labelledby="ttl">
+        <div class="art"></div>
+        <div class="embers" aria-hidden="true"></div>
+        <header>
+          <img src="assets/cf.svg" class="brand" alt="CAMFIGHT" />
+          <div class="tabs">
+            <button class="current" id="homeBtn">대기실</button>
+            <button data-open="record">전투 기록</button>
+          </div>
+          <div class="tools">
+            <button id="sndBtn" class="ico" aria-label="소리 끄기" title="소리">
+              <svg><use href="#sound" /></svg>
+            </button>
+            <button id="fullBtn" class="ico" aria-label="전체 화면" title="전체 화면">
+              <svg><use href="#full" /></svg>
+            </button>
+            <button class="ico" data-open="settings" aria-label="설정" title="설정">
+              <svg><use href="#gear" /></svg>
+            </button>
+          </div>
+        </header>
+        <main class="lobby">
+          <div class="titlelock">
+            <div class="micro"><i></i>TACTICAL SURVIVAL</div>
+            <h1 id="ttl">CAM<span>FIGHT</span></h1>
+          </div>
+          <div class="modes">
+            <button id="partyBtn" class="mode primary" data-open="party">
+              <svg><use href="#crew" /></svg><b>친구와 대전</b><span>2–6인</span>
+            </button>
+            <button id="soloBtn" class="mode" data-open="solo">
+              <svg><use href="#cross" /></svg><b>혼자 생존</b><span>1인</span>
+            </button>
+          </div>
+        </main>
+        <footer>
+          <button class="help" data-open="guide">
+            <svg><use href="#book" /></svg>조작 가이드 <kbd>F1</kbd>
+          </button>
+          <div class="location">
+            <svg><use href="#pin" /></svg>제7 보급기지 <em></em> DEPOT 07
+          </div>
+        </footer>
+        <div class="scrim" id="modal" hidden>
+          <article role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+            <div class="modalbar">
+              <div class="micro" id="panelTag"></div>
+              <button class="ico" id="closePanel" aria-label="닫기">
+                <svg><use href="#close" /></svg>
+              </button>
+            </div>
+            <h2 id="panelTitle"></h2>
+            <div class="pane" id="party" hidden>
+              <p>마지막까지 살아남은 한 명이 승리합니다. 방을 만들거나 친구에게 받은 코드를 입력하세요.</p>
+              <label for="name">닉네임</label
+              ><input id="name" maxlength="12" placeholder="닉네임 입력" autocomplete="nickname" />
+              <button class="go" id="createBtn">
+                <svg><use href="#plus" /></svg>방 만들기
+              </button>
+              <div class="rule">또는</div>
+              <form id="joinForm">
+                <label for="code">초대 코드</label>
+                <div class="row">
+                  <input
+                    id="code"
+                    lang="en"
+                    placeholder="6자리 코드"
+                    maxlength="6"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                  /><button class="alt" id="joinBtn">참가하기</button>
+                </div>
+              </form>
+              <p class="fine">
+                친구 대전은 인터넷과 P2P 연결을 사용합니다. 카메라와 마이크는 사용하지 않습니다.
+              </p>
+            </div>
+            <div class="pane" id="room" hidden>
+              <div class="row invite">
+                <div><label>초대 코드</label><strong id="roomCode"></strong></div>
+                <button class="alt" id="share">
+                  <svg><use href="#copy" /></svg><span>초대 링크 복사</span>
+                </button>
+              </div>
+              <div class="seats">참가자 <b id="seatCount"></b></div>
+              <ol id="players"></ol>
+              <button id="launch" class="go">대전 시작</button>
+              <button class="alt" id="leave">방 나가기</button>
+              <p id="waitNote" class="fine"></p>
+            </div>
+            <div class="pane" id="solo" hidden>
+              <p>
+                주변에서 접근하는 적을 막고 웨이브를 버티세요. 웨이브를 끝낼 때마다 체력을 최대 20 회복합니다.
+              </p>
+              <div class="select" role="group" aria-label="배경 선택">
+                <button id="depotBtn" aria-pressed="true">제7 보급기지</button
+                ><button id="arBtn" aria-pressed="false">AR 카메라</button>
+              </div>
+              <div id="soloArt"></div>
+              <p id="envNote" class="fine"></p>
+              <button id="startBtn" class="go">
+                <svg><use href="#play" /></svg><span>작전 시작</span>
+              </button>
+            </div>
+            <div class="pane" id="settings" hidden>
+              <div class="setting"><b>효과음</b><button id="toggleSound" class="alt"></button></div>
+              <label for="sensitivity">조준 감도 <output id="sensVal"></output></label>
+              <input id="sensitivity" type="range" min="30" max="180" step="5" />
+              <div class="setting">
+                <b>게임 화면 방향</b><button id="orientBtn3" class="alt">자동</button>
+              </div>
+              <p class="fine">설정은 이 기기에 저장됩니다. 대기실은 기기의 화면 방향을 따릅니다.</p>
+              <button class="go" data-close>확인</button>
+            </div>
+            <div class="pane" id="record" hidden>
+              <div class="stats">
+                <div><span>혼자 생존 최고 점수</span><b id="soloBest">0</b></div>
+                <div><span>최고 웨이브</span><b id="soloWave">0</b></div>
+                <div><span>친구 대전</span><b id="pvpGames">0</b></div>
+                <div><span>우승</span><b id="pvpWins">0</b></div>
+              </div>
+              <p class="fine">이 브라우저에서 끝까지 진행한 전투 기록입니다.</p>
+              <button class="go" data-close>확인</button>
+            </div>
+            <div class="pane" id="guide" hidden>
+              <dl class="manual">
+                <dt>조준</dt>
+                <dd>화면을 드래그하세요. 조준 버튼이나 마우스 오른쪽 버튼, F 키로 2.5배 확대합니다.</dd>
+                <dt>발사</dt>
+                <dd>
+                  화면을 짧게 누르면 한 발, 발사 버튼이나 스페이스바를 길게 누르면 연사합니다. 발사 버튼을
+                  드래그하면 연사 중에도 조준할 수 있습니다. 탄창이나 R 키로 장전합니다.
+                </dd>
+                <dt>친구 대전</dt>
+                <dd>
+                  왼쪽 스틱 또는 WASD로 이동하세요. 드럼통 뒤에 숨을 수 있습니다. 레이더의 흰 원 안에서
+                  마지막까지 살아남으세요.
+                </dd>
+                <dt>혼자 생존</dt>
+                <dd>
+                  붉은 고리가 좁아지면 적이 발사합니다. AR에서는 주변을 확인하고 제자리에서 휴대폰을 돌리세요.
+                </dd>
+              </dl>
+              <button class="go" data-close>확인</button>
+            </div>
+            <div role="status" id="notice" hidden></div>
+          </article>
+        </div>
+      </section>
+      <section id="over" class="sheet" aria-labelledby="overTitle" hidden>
+        <div class="micro">AFTER ACTION</div>
+        <h2 id="overTitle"></h2>
+        <div class="stats">
+          <div><span id="scoreLabel">점수</span><b id="oScore">0</b></div>
+          <div><span>처치</span><b id="oKills">0</b></div>
+          <div><span>명중률</span><b id="oAcc">0%</b></div>
+          <div><span id="bestLabel">최고 기록</span><b id="oBest">0</b></div>
+        </div>
+        <p class="fine" id="overNote" hidden></p>
+        <button id="againBtn" class="go">다시 시작</button>
+        <button id="overExitBtn" class="alt">대기실로</button>
+      </section>
+      <section id="pause" class="sheet" aria-labelledby="pauseTitle" hidden>
+        <div class="micro">FIELD MENU</div>
+        <h2 id="pauseTitle">일시정지</h2>
+        <p class="fine" id="pauseNote">대기실로 나가면 카메라도 꺼집니다.</p>
+        <button id="resumeBtn" class="go">계속하기</button>
+        <div class="row">
+          <button id="orientBtn2" class="alt">화면 자동</button
+          ><button id="sndBtn2" class="alt">소리 켜짐</button>
+        </div>
+        <button id="exitBtn" class="alt">대기실로 나가기</button>
+      </section>
+      <div id="hud" hidden>
+        <div class="top">
+          <button id="pauseBtn" class="ico" aria-label="메뉴">
+            <svg><use href="#pauseIcon" /></svg>
+          </button>
+          <div class="vit" id="vit">
+            <div><span>HP</span><b id="hpNum">100</b></div>
+            <div class="bar"><i id="hpFill"></i></div>
+          </div>
+          <div class="tally"><span id="waveLabel">WAVE</span><b id="waveNum">1</b></div>
+          <div class="tally"><span id="scoreTitle">SCORE</span><b id="scoreNum">0</b></div>
+        </div>
+        <div id="radarSlot" aria-hidden="true"></div>
+        <div id="modeChip"></div>
+        <div id="zone" hidden></div>
+        <div id="banner" role="status"></div>
+        <p id="toast" role="status"></p>
+        <div id="stick" hidden aria-label="이동 스틱"><i></i></div>
+        <div class="bottom">
+          <button id="adsBtn" aria-label="조준" aria-pressed="false">
+            <svg><use href="#cross" /></svg><span>조준</span>
+          </button>
+          <button id="reloadBtn" aria-label="장전">
+            <svg><use href="#bullet" /></svg><b id="ammoNum">30</b><span> / 30</span><i></i>
+          </button>
+          <button id="fireBtn" aria-label="발사">
+            <svg><use href="#bullet" /></svg><span>발사</span>
+          </button>
+        </div>
       </div>
-      <div id="radarSlot" aria-hidden="true"></div>
     </div>
-  </div>
-  <div id="banner" role="status"></div>
-  <p id="toast" role="status"></p>
-  <div class="bottom">
-    <div class="lgroup">
-      <button id="adsBtn" class="rnd" type="button" aria-pressed="false">조준</button>
-      <button id="reloadBtn" class="rnd" type="button" aria-label="장전"><b id="ammoNum">30</b>장전</button>
-    </div>
-    <button id="fireBtn" class="rnd" type="button">발사</button>
-  </div>
-</div>
-
-</div>
-
-<script>
-(() => {
-'use strict';
-const $ = id => document.getElementById(id);
-const video = $('cam'), cv = $('view'), ctx = cv.getContext('2d'), uiEl = $('ui');
-const TAU = Math.PI * 2, rad = d => d * Math.PI / 180;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const rand = (a, b) => a + Math.random() * (b - a);
-const wrap = a => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
-const LONG_FOV = rad(64);          // 폰 메인 카메라의 긴 변 화각 근사값
-const EYE = 1.6;                   // 폰(눈) 높이에서 가상 바닥까지 거리(m)
-const AMBER = '#ffad1f', HOSTILE = '#ff3b5c', BONE = '239,233,220';
-
-/* ---------- 회전 수학: 쿼터니언 [x,y,z,w] ---------- */
-const qmul = (a, b) => [
-  a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
-  a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0],
-  a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3],
-  a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2]];
-const qconj = q => [-q[0], -q[1], -q[2], q[3]];
-function qrot(q, v) {
-  const x = q[0], y = q[1], z = q[2], w = q[3];
-  const tx = 2*(y*v[2] - z*v[1]), ty = 2*(z*v[0] - x*v[2]), tz = 2*(x*v[1] - y*v[0]);
-  return [v[0] + w*tx + (y*tz - z*ty), v[1] + w*ty + (z*tx - x*tz), v[2] + w*tz + (x*ty - y*tx)];
-}
-function qEulerYXZ(x, y, z) {
-  const c1 = Math.cos(x/2), c2 = Math.cos(y/2), c3 = Math.cos(z/2);
-  const s1 = Math.sin(x/2), s2 = Math.sin(y/2), s3 = Math.sin(z/2);
-  return [s1*c2*c3 + c1*s2*s3, c1*s2*c3 - s1*c2*s3, c1*c2*s3 - s1*s2*c3, c1*c2*c3 + s1*s2*s3];
-}
-const Q_BACK = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];   // 후면 카메라가 정면이 되도록 -90도
-// 방위 az(오른쪽이 +), 고도 el → 월드 단위벡터. 정면은 -Z, 위는 +Y
-const dirv = (az, el) => [Math.sin(az)*Math.cos(el), Math.sin(el), -Math.cos(az)*Math.cos(el)];
-function deviceQuat(alpha, beta, gamma, screenDeg) {
-  const qe = qEulerYXZ(rad(beta), rad(alpha), -rad(gamma));
-  const h = -rad(screenDeg) / 2;
-  return qmul(qmul(qe, Q_BACK), [0, 0, Math.sin(h), Math.cos(h)]);
-}
-
-/* ---------- 시점과 UI 방향 ---------- */
-const view = { q: [0,0,0,1], mode: 'drag', cam: false, az: 0, pitch: 0, gyroSeen: false, gq: null };
-const ui = { rot: 0, W: 0, H: 0, land: false };     // rot: 페이지 기준으로 UI를 돌린 각도(0, 90, -90)
-let qInv = [0,0,0,1], W = 0, H = 0, DPR = 1, F = 600, radar = null;
-let Fw = 600;     // 지금 그리는 패스의 초점거리(px): 평소에는 F, 조준경 안은 F × 배율
-const setDragQ = () => { view.q = qEulerYXZ(view.pitch, -view.az, rad(ui.rot)); };   // 드래그 모드에서는 UI 방향만큼 화면을 기울여 준다
-function viewDir() { const f = qrot(view.q, [0,0,-1]); return { az: Math.atan2(f[0], -f[2]), el: Math.asin(clamp(f[1], -1, 1)) }; }
-function proj(v) {
-  const c = qrot(qInv, v);
-  if (c[2] > -1e-3) return null;
-  const k = Fw / -c[2];
-  return { x: W/2 + c[0]*k, y: H/2 - c[1]*k, c };
-}
-function layoutUi() {
-  const side = ui.rot === 90 || ui.rot === -90;
-  ui.W = side ? H : W; ui.H = side ? W : H; ui.land = ui.W > ui.H;
-  uiEl.style.setProperty('--uw', ui.W + 'px'); uiEl.style.setProperty('--uh', ui.H + 'px'); uiEl.style.setProperty('--rot', ui.rot + 'deg');
-  uiEl.classList.toggle('land', ui.land); uiEl.classList.toggle('short', ui.H < 560);
-  // 노치 여백: 페이지의 위·오른쪽·아래·왼쪽 값을 UI가 돌아간 만큼 옮겨 준다
-  const cs = getComputedStyle($('probe')), p = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(v => parseFloat(v) || 0);
-  const k = ((ui.rot / 90) % 4 + 4) % 4;
-  ['--it', '--ir', '--ib', '--il'].forEach((n, i) => uiEl.style.setProperty(n, p[(i + k) % 4] + 'px'));
-  const r = $('radarSlot').getBoundingClientRect();
-  radar = r.width ? { x: r.left + r.width/2, y: r.top + r.height/2, r: Math.min(r.width, r.height)/2 - 2 } : null;
-  if (view.mode === 'drag') setDragQ();
-}
-function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
-  W = cv.clientWidth || window.innerWidth; H = cv.clientHeight || window.innerHeight;
-  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  F = (Math.max(W, H) / 2) / Math.tan(LONG_FOV / 2); Fw = F;
-  layoutUi();
-}
-// 폰을 실제로 어떻게 쥐고 있는지: 중력 방향이 페이지의 어느 쪽인지로 판단 (자이로 모드에서만)
-function heldRot() {
-  if (view.mode !== 'gyro') return null;
-  const u = qrot(qInv, [0, 1, 0]); if (Math.hypot(u[0], u[1]) < .5) return null;      // 하늘이나 바닥을 볼 때는 판단하지 않는다
-  const a = Math.atan2(u[0], u[1]) * 180 / Math.PI, snap = Math.round(a / 90) * 90;
-  return Math.abs(a - snap) < 28 ? snap : null;
-}
-function wantRot() {
-  const pageLand = W > H, g = heldRot();
-  if (S.orient === 'land') return pageLand ? 0 : (g === -90 || (g == null && ui.rot === -90) ? -90 : 90);
-  if (S.orient === 'port') return pageLand ? (g === 90 || (g == null && ui.rot === 90) ? 90 : -90) : 0;
-  if (view.mode !== 'gyro') return 0;
-  return g == null || Math.abs(g) === 180 ? ui.rot : g;
-}
-const screenAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
-function onOrient(e) {
-  if (e.alpha == null || e.beta == null || e.gamma == null) return;
-  const qn = deviceQuat(e.alpha, e.beta, e.gamma, screenAngle());
-  if (!view.gyroSeen || !view.gq) { view.gyroSeen = true; view.gq = qn; return; }
-  // 떨림을 줄이는 가벼운 보간
-  const p = view.gq, d = p[0]*qn[0] + p[1]*qn[1] + p[2]*qn[2] + p[3]*qn[3], s = d < 0 ? -1 : 1;
-  const m = [p[0] + (qn[0]*s - p[0])*.6, p[1] + (qn[1]*s - p[1])*.6, p[2] + (qn[2]*s - p[2])*.6, p[3] + (qn[3]*s - p[3])*.6];
-  const n = Math.hypot(m[0], m[1], m[2], m[3]) || 1;
-  view.gq = [m[0]/n, m[1]/n, m[2]/n, m[3]/n];
-}
-
-/* ---------- 소리와 진동 ---------- */
-const sfx = (() => {
-  let ac = null, master = null, nbuf = null, muted = false;
-  function init() {
-    if (ac) { try { ac.resume(); } catch (e) {} return; }
-    try {
-      const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-      ac = new C(); master = ac.createGain(); master.gain.value = muted ? 0 : .5; master.connect(ac.destination);
-      const len = Math.floor(ac.sampleRate * .5); nbuf = ac.createBuffer(1, len, ac.sampleRate);
-      const d = nbuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random()*2 - 1;
-    } catch (e) { ac = null; }
-  }
-  function tone(type, f0, f1, dur, vol, delay) {
-    if (!ac) return; const t = ac.currentTime + (delay || 0), o = ac.createOscillator(), g = ac.createGain();
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .02);
-  }
-  function noise(dur, vol, f0, f1) {
-    if (!ac) return; const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-    s.buffer = nbuf; f.type = 'lowpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-    s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + .02);
-  }
-  return {
-    init, setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : .5; },
-    shoot() { noise(.08, .34, 2600, 260); tone('sine', 170, 60, .07, .3); },          // 소음기 달린 둔탁한 소리
-    hit() { tone('triangle', 1300, 700, .04, .22); },
-    head() { tone('triangle', 1900, 900, .07, .3); },
-    kill() { noise(.28, .4, 2400, 140); tone('sine', 200, 50, .26, .34); },
-    hurt() { tone('sawtooth', 140, 50, .28, .4); noise(.15, .3, 900, 150); },
-    warn() { tone('square', 660, 660, .07, .09); tone('square', 880, 880, .07, .09, .1); },
-    empty() { tone('square', 160, 120, .04, .15); },
-    reload() { tone('square', 240, 180, .05, .14); tone('square', 300, 520, .05, .14, .7); tone('square', 520, 820, .06, .14, 1.35); },
-    wave() { [392, 523, 659].forEach((f, i) => tone('triangle', f, f, .14, .2, i*.1)); },
-    over() { [392, 330, 262, 196].forEach((f, i) => tone('sawtooth', f, f*.97, .22, .18, i*.16)); }
-  };
-})();
-const vib = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
-
-/* ---------- 게임 상태 ---------- */
-// h: 키(m), bulk: 체격 폭 배율. 적은 눈높이보다 1.6m 아래의 가상 바닥을 걸어온다
-const TYPES = {
-  rusher: { h: 1.70, bulk: .9,   hp: 2, speed: 4.2, hold: 5.5, every: 1.9, chargeT: .9,  dmg: 5,  score: 150, col: '255,122,69' },
-  rifle:  { h: 1.76, bulk: 1,    hp: 3, speed: 2.4, hold: 9,   every: 2.8, chargeT: 1.2, dmg: 8,  score: 200, col: '255,59,92' },
-  heavy:  { h: 1.92, bulk: 1.32, hp: 9, speed: 1.3, hold: 13,  every: 3.6, chargeT: 1.5, dmg: 16, score: 600, col: '186,120,255' }
-};
-for (const k in TYPES) { const T = TYPES[k]; T.k = T.h / 1.75; T.w = .5 * T.k * T.bulk; }
-const MAG = 30, RELOAD_MS = 1800, FIRE_GAP = 100, DRAG_SENS = 2.2;
-const S = { phase: 'menu', t: 0, hp: 100, ammo: MAG, reloading: false, reloadEnd: 0, lastShot: 0, score: 0, kills: 0, shots: 0, hits: 0,
-  wave: 0, queue: [], spawnT: 0, breakT: 0, enemies: [], parts: [], pops: [], bolts: [], hurt: 0, hurtV: null, kick: 0, hitMark: 0, headMark: 0, beam: 0,
-  combo: 0, comboT: 0, holding: false, target: null, best: 0, muted: false, orient: 'auto', pausedAt: 0, ads: false, adsA: 0, shotUx: 0, shotUy: 0 };
-const STORE = 'ar-drone-intercept:v1';
-try { const d = JSON.parse(localStorage.getItem(STORE) || '{}'); if (typeof d.best === 'number') S.best = d.best; S.muted = !!d.muted; if (['auto', 'land', 'port'].includes(d.orient)) S.orient = d.orient; } catch (e) {}
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ best: S.best, muted: S.muted, orient: S.orient })); } catch (e) {} };
-
-function addEnemy(type, o) {
-  const T = TYPES[type], vd = viewDir(), spread = rad(Math.min(180, 50 + S.wave * 22));
-  const e = Object.assign({ type, T, az: wrap(vd.az + rand(-spread, spread)), dist: rand(20, 28), hp: T.hp, state: 'approach', atkT: 0, charge: 0, walk: rand(0, TAU),
-    drift: rad(rand(3, 6)) * (Math.random() < .5 ? -1 : 1), driftT: rand(2, 4), flash: 0, shot: 0, c: [0,0,-1], on: false, vis: false }, o || {});
-  S.enemies.push(e); return e;
-}
-const wpos = (e, h) => [Math.sin(e.az) * e.dist, -EYE + h, -Math.cos(e.az) * e.dist];
-// 발과 머리 꼭대기를 화면에 투영해 두면, 폰을 기울여도 사람이 중력 방향으로 똑바로 서 보인다
-function place(e) {
-  const pf = proj(wpos(e, 0)), ph = proj(wpos(e, e.T.h));
-  e.c = qrot(qInv, wpos(e, e.T.h * .68)); e.vis = !!(pf && ph); e.on = false;
-  if (!e.vis) return;
-  const dx = ph.x - pf.x, dy = ph.y - pf.y, len = Math.hypot(dx, dy);
-  e.fx = pf.x; e.fy = pf.y; e.hx = ph.x; e.hy = ph.y; e.s = len / e.T.h; e.ang = Math.atan2(dx, -dy);
-  const mx = (pf.x + ph.x) / 2, my = (pf.y + ph.y) / 2, r = len * .7;
-  e.on = len > 2 && mx > -r && mx < W + r && my > -r && my < H + r;
-}
-function demoScene() {
-  S.enemies = [];
-  addEnemy('rifle',  { demo: true, az: rad(-7), az0: rad(-7), dist: 7 });
-  addEnemy('rusher', { demo: true, az: rad(3),  az0: rad(3),  dist: 10 });
-  addEnemy('heavy',  { demo: true, az: rad(10), az0: rad(10), dist: 8.5 });
-}
-function nextWave() {
-  S.wave++; S.queue = [];
-  const n = 3 + Math.floor(S.wave * 1.5), heavyP = S.wave >= 3 ? Math.min(.22, (S.wave - 2) * .06) : 0, rushP = Math.min(.45, .15 + S.wave * .06);
-  for (let i = 0; i < n; i++) { const r = Math.random(); S.queue.push(r < heavyP ? 'heavy' : r < heavyP + rushP ? 'rusher' : 'rifle'); }
-  S.spawnT = 1.2; banner('WAVE ' + S.wave, '적 ' + n + '명 접근'); sfx.wave();
-}
-function show(id) { for (const s of ['start', 'over', 'pause', 'hud']) $(s).hidden = s !== id; }
-function startGame() {
-  Object.assign(S, { phase: 'play', hp: 100, ammo: MAG, reloading: false, score: 0, kills: 0, shots: 0, hits: 0, wave: 0, queue: [], breakT: 0,
-    enemies: [], parts: [], pops: [], bolts: [], hurt: 0, kick: 0, beam: 0, hitMark: 0, headMark: 0, combo: 0, comboT: 0, holding: false, target: null, ads: false, adsA: 0 });
-  $('adsBtn').classList.remove('on'); $('adsBtn').setAttribute('aria-pressed', 'false');
-  if (view.mode === 'drag') { view.az = 0; view.pitch = rad(-4); setDragQ(); }
-  show('hud'); resize(); nextWave();
-}
-function gameOver() {
-  S.phase = 'over'; S.holding = false; sfx.over(); vib([120, 60, 200]);
-  if (S.score > S.best) { S.best = S.score; save(); }
-  for (const e of S.enemies) { e.demo = true; e.az0 = e.az; e.charge = 0; }
-  $('overTitle').textContent = '웨이브 ' + S.wave + '에서 쓰러졌습니다';
-  $('oScore').textContent = S.score.toLocaleString('ko-KR'); $('oKills').textContent = S.kills;
-  $('oAcc').textContent = (S.shots ? Math.round(S.hits / S.shots * 100) : 0) + '%'; $('oBest').textContent = S.best.toLocaleString('ko-KR');
-  show('over'); $('againBtn').focus();
-}
-function pause() { if (S.phase !== 'play') return; S.phase = 'pause'; S.holding = false; S.pausedAt = performance.now(); show('pause'); $('resumeBtn').focus(); }
-function resume() {
-  if (S.phase !== 'pause') return; const d = performance.now() - S.pausedAt; S.reloadEnd += d; S.lastShot += d;
-  S.phase = 'play'; show('hud'); layoutUi(); sfx.init();
-}
-let wake = null, sensorsTried = false;
-function exitToMenu() {
-  S.phase = 'menu'; S.holding = false;
-  try { const s = video.srcObject; if (s) s.getTracks().forEach(t => t.stop()); video.srcObject = null; } catch (e) {}
-  try { window.removeEventListener('deviceorientation', onOrient, true); } catch (e) {}
-  try { if (wake) wake.release(); } catch (e) {} wake = null;
-  view.mode = 'drag'; view.cam = false; view.gyroSeen = false; view.gq = null; sensorsTried = false; document.body.classList.remove('cam-on'); S.ads = false; S.adsA = 0;
-  S.parts = []; S.pops = []; S.bolts = []; S.hurt = 0;
-  const b = $('startBtn'); b.disabled = false; b.textContent = '작전 시작';
-  ui.rot = wantRot(); show('start'); layoutUi(); demoScene(); b.focus();
-}
-
-/* ---------- 사격 ---------- */
-// 겨눈 점 (x, y)가 발~머리 선분에서 얼마나 떨어졌는지로 판정한다. 좌표는 지금 패스(Fw)의 화면 좌표
-function aim(e, x, y, assist) {
-  if (!e.vis || e.demo) return null;
-  const dx = e.hx - e.fx, dy = e.hy - e.fy, l2 = dx*dx + dy*dy; if (l2 < 1) return null;
-  const t = clamp(((x - e.fx)*dx + (y - e.fy)*dy) / l2, 0, 1), d = Math.hypot(x - e.fx - dx*t, y - e.fy - dy*t);
-  if (d > e.s * e.T.w * (t > .47 && t < .84 ? .5 : .32) + assist) return null;      // 몸통은 넓고 다리와 머리는 좁다
-  return { head: t > .86 && d < e.s * .13 * e.T.k + assist * .7 };
-}
-function pickTarget(x, y, assist) { let best = null; for (const e of S.enemies) { const a = aim(e, x, y, assist); if (a && (!best || e.dist < best.e.dist)) best = { e, head: a.head }; } return best; }
-function toggleAds(on) {
-  if (S.phase !== 'play') return; S.ads = typeof on === 'boolean' ? on : !S.ads;
-  $('adsBtn').classList.toggle('on', S.ads); $('adsBtn').setAttribute('aria-pressed', String(S.ads));
-}
-function reload() {
-  if (S.phase !== 'play' || S.reloading || S.ammo === MAG) return;
-  S.reloading = true; S.reloadEnd = performance.now() + RELOAD_MS; sfx.reload();
-}
-function burst(p, col, n, speed) {
-  for (let i = 0; i < n; i++) { const d = dirv(rand(-Math.PI, Math.PI), rand(-1.2, 1.2)), s = rand(speed*.3, speed), life = rand(.35, .8);
-    S.parts.push({ p: p.slice(), v: [d[0]*s, d[1]*s + 1, d[2]*s], life, max: life, col }); }
-}
-function fire() {
-  const now = performance.now();
-  if (S.phase !== 'play' || S.reloading || now - S.lastShot < FIRE_GAP) return;
-  if (S.ammo <= 0) { sfx.empty(); reload(); return; }
-  qInv = qconj(view.q); const sc = scoped(); Fw = sc ? F * ZOOM : F; for (const e of S.enemies) place(e);
-  S.ammo--; S.shots++; S.lastShot = now; S.kick = 1; S.beam = 1; sfx.shoot(); vib(10);
-  let ax = W/2, ay = H/2, assist = Fw * Math.tan(rad(.35)); S.shotUx = S.shotUy = 0;
-  if (!sc) {                                   // 조준경 없이 쏘면 2.4도 원뿔 안에서 탄이 퍼진다
-    const r = F * Math.tan(rad(2.4)) * Math.sqrt(Math.random()), a = rand(0, TAU), c = Math.cos(rad(ui.rot)), s = Math.sin(rad(ui.rot));
-    S.shotUx = r * Math.cos(a); S.shotUy = r * Math.sin(a); ax += S.shotUx * c - S.shotUy * s; ay += S.shotUx * s + S.shotUy * c; assist = F * Math.tan(rad(.3));
-  }
-  const t = pickTarget(ax, ay, assist); Fw = F;
-  if (t) {
-    const e = t.e; S.hits++; e.hp -= t.head ? 3 : 1; e.flash = 1; S.hitMark = 1; if (t.head) S.headMark = 1;
-    const p = wpos(e, e.T.h * (t.head ? .92 : .68));
-    if (e.hp <= 0) {
-      S.enemies.splice(S.enemies.indexOf(e), 1); S.kills++;
-      S.combo = S.comboT > 0 ? Math.min(5, S.combo + 1) : 1; S.comboT = 3;
-      const far = e.dist > 15 ? 1.5 : 1, pts = Math.round(e.T.score * S.combo * far * (t.head ? 1.5 : 1));
-      S.score += pts;
-      for (const h of [.25, .68, .92]) burst(wpos(e, e.T.h * h), e.T.col, 8, 5);         // 쓰러지는 대신 빛 조각으로 흩어진다
-      burst(p, BONE, 8, 4);
-      S.pops.push({ p, text: '+' + pts + (t.head ? '  헤드샷' : '') + (S.combo > 1 ? '  x' + S.combo : '') + (far > 1 ? '  원거리' : ''), life: 1.2 });
-      sfx.kill(); vib(30);
-    } else { burst(p, BONE, 5, 3); if (t.head) sfx.head(); else sfx.hit(); }
-  }
-  if (S.ammo === 0) setTimeout(reload, 200);
-}
-function enemyFire(e) {
-  e.shot = 1; S.bolts.push({ p: wpos(e, e.T.h * .68), t: 0 });
-  S.hp = Math.max(0, S.hp - e.T.dmg); S.hurt = 1; S.hurtV = wpos(e, e.T.h * .68); S.combo = 0; S.comboT = 0;
-  sfx.hurt(); vib([50, 40, 50]);
-  if (S.hp <= 0) gameOver();
-}
-
-/* ---------- 갱신 ---------- */
-function update(dt) {
-  if (view.mode === 'gyro' && view.gq) view.q = view.gq;
-  else if (S.phase === 'menu') { view.az = (ui.land ? rad(-12) : 0) + Math.sin(S.t * .3) * rad(2.5); view.pitch = rad(ui.land ? -6 : -21); setDragQ(); }   // 안내 상자에 가리지 않게: 세로는 내려다보고, 가로는 왼쪽으로 돌려 적을 오른쪽에 둔다
-  qInv = qconj(view.q); Fw = F;
-  const r = wantRot(); if (r !== ui.rot) { ui.rot = r; layoutUi(); qInv = qconj(view.q); }
-  S.adsA = clamp(S.adsA + (S.ads && !S.reloading && S.phase === 'play' ? 1 : -1) * dt / .16, 0, 1);
-  if (S.phase === 'pause') { for (const e of S.enemies) place(e); return; }
-  for (const e of S.enemies) {
-    e.flash = Math.max(0, e.flash - dt * 6); e.shot = Math.max(0, e.shot - dt * 7);
-    if (e.demo) { e.walk += dt * 1.5; e.az = e.az0 + Math.sin(e.walk * .4) * rad(1.2); continue; }
-    e.driftT -= dt; if (e.driftT <= 0) { e.drift = -e.drift * rand(.8, 1.2); e.driftT = rand(2, 4); }
-    if (e.state === 'approach') {
-      e.walk += dt * (4 + e.T.speed * 1.6); e.dist -= e.T.speed * dt; e.az = wrap(e.az + e.drift * dt);
-      if (e.dist <= e.T.hold) { e.dist = e.T.hold; e.state = 'hold'; e.atkT = rand(.8, 2); e.drift *= 1.8; }
-    } else if (e.charge > 0) {
-      e.charge += dt / e.T.chargeT;
-      if (e.charge >= 1) { e.charge = 0; e.atkT = e.T.every * rand(.8, 1.2); enemyFire(e); if (S.phase !== 'play') break; }
-    } else {
-      e.walk += dt * 5; e.az = wrap(e.az + e.drift * dt); e.atkT -= dt;
-      if (e.atkT <= 0) { e.charge = .001; sfx.warn(); }
-    }
-  }
-  for (const e of S.enemies) place(e);
-  for (const p of S.parts) { p.life -= dt; p.v[1] -= 5 * dt; p.p[0] += p.v[0]*dt; p.p[1] += p.v[1]*dt; p.p[2] += p.v[2]*dt; }
-  S.parts = S.parts.filter(p => p.life > 0);
-  for (const p of S.pops) { p.life -= dt; p.p[1] += dt * .9; } S.pops = S.pops.filter(p => p.life > 0);
-  for (const b of S.bolts) b.t += dt / .2; S.bolts = S.bolts.filter(b => b.t < 1);
-  S.hurt = Math.max(0, S.hurt - dt * 1.6); S.kick = Math.max(0, S.kick - dt * 11); S.beam = Math.max(0, S.beam - dt * 14);
-  S.hitMark = Math.max(0, S.hitMark - dt * 7); S.headMark = Math.max(0, S.headMark - dt * 3);
-  if (S.phase !== 'play') return;
-  if (S.comboT > 0) { S.comboT -= dt; if (S.comboT <= 0) S.combo = 0; }
-  const now = performance.now();
-  if (S.reloading && now >= S.reloadEnd) { S.reloading = false; S.ammo = MAG; }
-  if (S.holding) fire();
-  const maxAlive = Math.min(7, 2 + Math.ceil(S.wave / 1.5));
-  if (S.queue.length) { S.spawnT -= dt; if (S.spawnT <= 0 && S.enemies.length < maxAlive) { place(addEnemy(S.queue.shift())); S.spawnT = Math.max(.7, 2.3 - S.wave * .15); } }
-  else if (!S.enemies.length) {
-    if (S.breakT <= 0) { S.breakT = 2.8; const heal = Math.min(20, 100 - S.hp); S.hp += heal; banner('구역 확보', heal ? 'HP +' + heal : '다음 웨이브 대기'); }
-    else { S.breakT -= dt; if (S.breakT <= 0) nextWave(); }
-  }
-  S.target = null;
-  if (scoped()) { Fw = F * ZOOM; for (const e of S.enemies) place(e); S.target = pickTarget(W/2, H/2, Fw * Math.tan(rad(.35))); Fw = F; }
-}
-
-/* ---------- 그리기: 배경과 적 ---------- */
-const STARS = Array.from({ length: 130 }, () => ({ v: dirv(rand(-Math.PI, Math.PI), rad(rand(4, 80))), a: rand(.15, .6), s: rand(1, 2.2) }));
-function drawBackdrop() {
-  ctx.fillStyle = '#0d141b'; ctx.fillRect(0, 0, W, H);
-  // 지평선을 기준으로 하늘과 바닥을 채운다: 카메라 좌표계의 위쪽 벡터로 화면 위 지평선 직선을 구함
-  const u = qrot(qInv, [0, 1, 0]), A = u[0], B = -u[1], C = -u[2] * Fw, n = Math.hypot(A, B);
-  ctx.save();
-  if (n < 1e-4) { if (C < 0) { ctx.fillStyle = '#18222c'; ctx.fillRect(0, 0, W, H); } }
-  else {
-    const k = -C / (n * n), L = Math.hypot(W, H) * 3;
-    ctx.translate(W/2 + A*k, H/2 + B*k); ctx.rotate(Math.atan2(A, -B));
-    const sky = ctx.createLinearGradient(0, -Fw * .9, 0, 0); sky.addColorStop(0, '#0a0f14'); sky.addColorStop(1, '#1a2733'); ctx.fillStyle = sky; ctx.fillRect(-L, -L, 2*L, L);
-    const g = ctx.createLinearGradient(0, 0, 0, Fw * .8); g.addColorStop(0, '#2a3945'); g.addColorStop(1, '#0c131a'); ctx.fillStyle = g; ctx.fillRect(-L, 0, 2*L, L);
-    ctx.fillStyle = 'rgba(255,173,31,.5)'; ctx.fillRect(-L, -1, 2*L, 2);
-  }
-  ctx.restore();
-  for (const s of STARS) { const p = proj(s.v); if (p) { ctx.fillStyle = 'rgba(' + BONE + ',' + s.a + ')'; ctx.fillRect(p.x, p.y, s.s, s.s); } }
-  // 바닥 거리 고리 (3~26 m)
-  ctx.strokeStyle = 'rgba(' + BONE + ',.14)'; ctx.lineWidth = 1;
-  for (const r of [3, 6, 10, 16, 26]) {
-    ctx.beginPath(); let pen = false;
-    for (let i = 0; i <= 48; i++) { const a = i / 48 * TAU, p = proj([Math.sin(a)*r, -EYE, -Math.cos(a)*r]); if (!p) { pen = false; continue; } if (pen) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); pen = true; }
-    ctx.stroke();
-  }
-  // 지평선 방위 눈금
-  for (let d = 0; d < 360; d += 15) {
-    const a = rad(d), p = proj(dirv(a, 0)), p2 = proj(dirv(a, rad(d % 45 === 0 ? 2 : 1)));
-    if (!p || !p2) continue;
-    ctx.strokeStyle = 'rgba(' + BONE + ',.5)'; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
-  }
-}
-function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
-// 단위는 미터. 원점은 발, 위쪽이 -y. 맨얼굴 대신 헬멧과 바이저만 그린다
-function drawSoldier(e) {
-  const T = e.T, k = T.k, b = T.bulk, col = T.col, hot = e.charge > 0, moving = e.state === 'approach' && !e.demo, lit = e.flash > 0;
-  const body = lit ? '#ffffff' : '#1b232c', gear = lit ? '#ffffff' : '#0f151b', team = lit ? '#ffffff' : 'rgb(' + col + ')';
-  ctx.save(); ctx.translate(e.fx, e.fy); ctx.rotate(e.ang); ctx.scale(e.s, e.s);
-  ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(0, 0, .44*k*b, .1*k, 0, 0, TAU); ctx.fill();
-  const g = ctx.createRadialGradient(0, -T.h*.6, .05, 0, -T.h*.6, T.h*.8);
-  g.addColorStop(0, 'rgba(' + col + ',' + (hot ? .42 : .26) + ')'); g.addColorStop(1, 'rgba(' + col + ',0)');
-  ctx.fillStyle = g; ctx.fillRect(-T.h, -T.h*1.5, T.h*2, T.h*1.7);
-  if (moving) ctx.translate(0, -Math.abs(Math.sin(e.walk)) * .03 * k);
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = body; ctx.lineWidth = .15 * k * b;                                   // 다리
-  for (const sd of [-1, 1]) { const lift = moving ? Math.max(0, Math.sin(e.walk + (sd > 0 ? Math.PI : 0))) * .11 * k : 0;
-    ctx.beginPath(); ctx.moveTo(sd*.09*k*b, -.9*k); ctx.lineTo(sd*.13*k*b, -.075*k - lift); ctx.stroke(); }
-  ctx.fillStyle = body; rr(-.21*k*b, -1.46*k, .42*k*b, .62*k, .07*k); ctx.fill();          // 몸통
-  ctx.fillStyle = team; rr(-.165*k*b, -1.39*k, .33*k*b, .33*k, .04*k); ctx.fill();         // 팀 색 조끼
-  if (b > 1.2) { ctx.fillStyle = gear; rr(-.29*k*b, -1.49*k, .16*k*b, .13*k, .04*k); ctx.fill(); rr(.13*k*b, -1.49*k, .16*k*b, .13*k, .04*k); ctx.fill(); }
-  ctx.strokeStyle = body; ctx.lineWidth = .115 * k * b;                                  // 팔
-  ctx.beginPath(); ctx.moveTo(-.22*k*b, -1.38*k); ctx.lineTo(-.25*k*b, -1.12*k); ctx.lineTo(-.04*k, -1.17*k); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(.22*k*b, -1.38*k); ctx.lineTo(.2*k*b, -1.16*k); ctx.lineTo(.07*k, -1.2*k); ctx.stroke();
-  ctx.strokeStyle = gear; ctx.lineWidth = .075 * k; ctx.beginPath(); ctx.moveTo(.2*k*b, -1.33*k); ctx.lineTo(.02*k, -1.19*k); ctx.stroke();   // 이쪽을 겨눈 총
-  ctx.fillStyle = gear; ctx.beginPath(); ctx.arc(.01*k, -1.19*k, .055*k, 0, TAU); ctx.fill();
-  ctx.fillStyle = hot ? HOSTILE : '#05080b'; ctx.beginPath(); ctx.arc(.01*k, -1.19*k, .026*k, 0, TAU); ctx.fill();
-  if (e.shot > 0) { const f = ctx.createRadialGradient(.01*k, -1.19*k, 0, .01*k, -1.19*k, .3*k); f.addColorStop(0, 'rgba(255,240,200,' + e.shot + ')'); f.addColorStop(1, 'rgba(255,120,60,0)');
-    ctx.fillStyle = f; ctx.beginPath(); ctx.arc(.01*k, -1.19*k, .3*k, 0, TAU); ctx.fill(); }
-  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(0, -1.6*k, .115*k, 0, TAU); ctx.fill();   // 머리
-  ctx.fillStyle = gear; ctx.beginPath(); ctx.arc(0, -1.615*k, .13*k, Math.PI, TAU); ctx.fill();
-  ctx.fillStyle = hot ? '#ffffff' : team; rr(-.085*k, -1.615*k, .17*k, .045*k, .02*k); ctx.fill();
-  if (hot) { ctx.beginPath(); ctx.arc(0, -1.2*k, (1.05 - .75 * e.charge) * k, 0, TAU); ctx.strokeStyle = 'rgba(255,59,92,' + (.45 + .55 * e.charge) + ')'; ctx.lineWidth = .04; ctx.stroke(); }
-  if (T.hp > 1 && !e.demo) { const bw = .52 * k, by = -1.93 * k; ctx.fillStyle = 'rgba(10,15,20,.75)'; ctx.fillRect(-bw/2, by, bw, .05); ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(-bw/2, by, bw * Math.max(0, e.hp) / T.hp, .05); }
-  ctx.restore();
-}
-
-/* ---------- 그리기: 소총과 조준경 ---------- */
-// 특정 실제 총을 본뜬 것이 아닌 가상의 카빈을 3D로 모델링해 미리 렌더한 이미지 두 장: 평소 시점, 조준경을 들여다본 시점
-const loadImg = src => { const im = new Image(); im.ok = false; im.onload = () => { im.ok = true; }; im.src = src; return im; };
-const IMG = { hip: loadImg('gun_hip.webp'), ads: loadImg('gun_ads.webp') };
-const HIP = { w: 455, h: 486, mx: 51.4, my: 120.2 };      // 이미지 크기와 그 안의 총구 위치(px)
-const ADS = { size: 1024, lensR: 156.8 };                 // 이미지 크기와 중앙 렌즈 구멍 반지름(px)
-const ZOOM = 2.5;
-const scopeR = () => Math.min(ui.W, ui.H) * .33;
-const scoped = () => S.adsA > .6;
-function drawHipGun(t) {        // t: 조준경으로 넘어가는 진행도 0~1
-  const im = IMG.hip, hS = ui.H * (ui.land ? .58 : .34), sc = hS / HIP.h, wS = HIP.w * sc, x = ui.W * (ui.land ? .86 : 1.02) - wS, y = ui.H - hS;
-  const rp = S.reloading ? clamp(1 - (S.reloadEnd - performance.now()) / RELOAD_MS, 0, 1) : 0, dip = Math.sin(Math.PI * rp);
-  if (im.ok) {
-    ctx.save(); ctx.globalAlpha = 1 - t;
-    ctx.translate(x + wS, y + hS); ctx.rotate(dip * .32 - S.kick * .014);                 // 오른쪽 아래를 축으로 반동·장전 동작
-    ctx.translate(S.kick * 5 - t * wS * .45 + Math.sin(S.t * 1.3) * 1.5, S.kick * 7 + dip * hS * .3 + t * hS * .12 + Math.sin(S.t * 2.1) * 1.5);
-    ctx.drawImage(im, -wS, -hS, wS, hS); ctx.restore();
-  }
-  if (S.beam > 0 && t < .5) {
-    const mx = x + HIP.mx * sc, my = y + HIP.my * sc, m = Math.min(ui.W, ui.H);
-    const g = ctx.createRadialGradient(mx, my, 0, mx, my, m * .06); g.addColorStop(0, 'rgba(255,236,190,' + S.beam * .9 + ')'); g.addColorStop(1, 'rgba(255,173,31,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(mx, my, m * .06, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,226,170,' + S.beam * .7 + ')'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(ui.W / 2 + S.shotUx, ui.H / 2 + S.shotUy); ctx.stroke();
-  }
-}
-function drawReticle(R) {
-  const ln = (x0, y0, x1, y1) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
-  ctx.strokeStyle = 'rgba(6,8,10,.9)'; ctx.lineCap = 'butt';
-  ctx.lineWidth = 1.2; ln(-R*.62, 0, -R*.07, 0); ln(R*.07, 0, R*.62, 0); ln(0, R*.07, 0, R*.62);            // 가는 선, 중앙은 비운다
-  ctx.lineWidth = 3.6; ln(-R, 0, -R*.62, 0); ln(R*.62, 0, R, 0); ln(0, R*.62, 0, R);                        // 굵은 바깥 기둥
-  ctx.lineWidth = 1.2;
-  for (let i = 1; i <= 4; i++) { const d = R * .11 * i; ln(-d, -R*.025, -d, R*.025); ln(d, -R*.025, d, R*.025); }   // 좌우 눈금
-  for (let i = 1; i <= 3; i++) { const d = R * .14 * i, w = R * (.07 - .012 * i); ln(-w, d, w, d); }               // 아래쪽 낙차 눈금
-  const head = S.target && S.target.head;
-  ctx.fillStyle = 'rgba(255,59,48,.28)'; ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, TAU); ctx.fill();
-  ctx.fillStyle = head ? '#ffffff' : '#ff3b30'; ctx.beginPath(); ctx.arc(0, 0, 2.3, 0, TAU); ctx.fill();          // 중앙 발광 점
-}
-function drawScope(a) {         // a: 조준경이 자리 잡는 진행도 0~1
-  const R = scopeR(), cx = ui.W / 2, cy = ui.H / 2 - S.kick * 6, im = IMG.ads;
-  ctx.save(); ctx.globalAlpha = a; ctx.translate(cx, cy);
-  const g = ctx.createRadialGradient(0, 0, R * .70, 0, 0, R); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.86, 'rgba(0,0,0,.5)'); g.addColorStop(1, 'rgba(0,0,0,.96)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R + 1, 0, TAU); ctx.fill();          // 렌즈 가장자리 그림자
-  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.clip(); drawReticle(R); ctx.restore();
-  if (S.target) { ctx.font = '700 14px "Saira Condensed","Arial Narrow","Gothic A1",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = AMBER; ctx.fillText(S.target.e.dist.toFixed(0) + ' m', R * .42, R * .2); }
-  if (im.ok) { const s = R / ADS.lensR * (1.14 - .14 * a), d = ADS.size * s; ctx.drawImage(im, -d / 2, -d / 2, d, d); }
-  else { ctx.lineWidth = R * .34; ctx.strokeStyle = '#101418'; ctx.beginPath(); ctx.arc(0, 0, R * 1.17, 0, TAU); ctx.stroke(); }
-  ctx.restore();
-}
-
-/* ---------- 그리기: 조준점, 화살표, 레이더 ---------- */
-const uiSpace = fn => { ctx.save(); ctx.translate(W/2, H/2); ctx.rotate(rad(ui.rot)); ctx.translate(-ui.W/2, -ui.H/2); fn(); ctx.restore(); };
-function drawArrows() {
-  const hw = ui.W/2 - 30, hh = Math.max(60, ui.H/2 - (ui.land ? 100 : 150)), cr = Math.cos(rad(-ui.rot)), sr = Math.sin(rad(-ui.rot));
-  for (const e of S.enemies) {
-    if (e.on1) continue;
-    const px = e.c[0], py = -e.c[1]; let dx = px*cr - py*sr, dy = px*sr + py*cr; const n = Math.hypot(dx, dy); if (n < 1e-4) { dx = 1; dy = 0; } else { dx /= n; dy /= n; }
-    const k = Math.min(hw / Math.max(1e-6, Math.abs(dx)), hh / Math.max(1e-6, Math.abs(dy))), hot = e.charge > 0, s = hot ? 15 : 10;
-    ctx.save(); ctx.translate(ui.W/2 + dx*k, ui.H/2 + dy*k); ctx.rotate(Math.atan2(dy, dx));
-    ctx.globalAlpha = hot ? .6 + .4 * Math.sin(S.t * 18) : .8; ctx.fillStyle = hot ? HOSTILE : AMBER;
-    ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s*.7, -s*.75); ctx.lineTo(-s*.3, 0); ctx.lineTo(-s*.7, s*.75); ctx.closePath(); ctx.fill(); ctx.restore();
-  }
-}
-function drawRadar() {
-  if (!radar) return; const R = radar.r, vd = viewDir(), half = Math.atan((ui.W/2) / F);
-  ctx.save(); ctx.translate(radar.x, radar.y); ctx.rotate(rad(ui.rot));
-  ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fillStyle = 'rgba(10,15,20,.66)'; ctx.fill(); ctx.strokeStyle = 'rgba(' + BONE + ',.28)'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.beginPath(); ctx.arc(0, 0, R * .5, 0, TAU); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, -Math.PI/2 - half, -Math.PI/2 + half); ctx.closePath(); ctx.fillStyle = 'rgba(255,173,31,.2)'; ctx.fill();
-  for (const e of S.enemies) { const a = wrap(e.az - vd.az), d = Math.min(1, e.dist / 28) * (R - 5);
-    ctx.beginPath(); ctx.arc(Math.sin(a)*d, -Math.cos(a)*d, e.type === 'heavy' ? 4 : 3, 0, TAU);
-    ctx.fillStyle = e.charge > 0 && Math.sin(S.t * 18) > 0 ? '#fff' : HOSTILE; ctx.fill(); }
-  ctx.fillStyle = AMBER; ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(4, 4); ctx.lineTo(-4, 4); ctx.closePath(); ctx.fill(); ctx.restore();
-}
-function drawHitInfo() {
-  ctx.save(); ctx.translate(ui.W/2, ui.H/2);
-  if (S.hitMark > 0) { ctx.globalAlpha = S.hitMark; ctx.strokeStyle = S.headMark > .6 ? HOSTILE : '#fff'; ctx.lineWidth = 2.4; ctx.rotate(Math.PI / 4);
-    for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(16, 0); ctx.stroke(); } ctx.rotate(-Math.PI / 4); ctx.globalAlpha = 1; }
-  ctx.font = '700 15px "Saira Condensed","Arial Narrow","Gothic A1",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const off = scoped() ? scopeR() + 22 : 54;
-  if (S.combo > 1) { ctx.fillStyle = AMBER; ctx.fillText('x' + S.combo, 0, -off); }
-  if (S.reloading) { ctx.fillStyle = AMBER; ctx.fillText('장전 중', 0, 54); }
-  ctx.restore();
-}
-function drawWorld() {
-  for (const e of S.enemies) place(e);
-  for (const e of S.enemies.slice().sort((a, b) => b.dist - a.dist)) if (e.on) drawSoldier(e);
-  for (const b of S.bolts) { const p = proj(b.p); if (!p) continue; const tx = W/2, ty = H/2, a = b.t, a0 = Math.max(0, a - .35);
-    ctx.strokeStyle = 'rgba(255,59,92,' + (1 - a * .5) + ')'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(p.x + (tx - p.x)*a0, p.y + (ty - p.y)*a0); ctx.lineTo(p.x + (tx - p.x)*a, p.y + (ty - p.y)*a); ctx.stroke(); }
-  for (const p of S.parts) { const q = proj(p.p); if (!q) continue; const s = clamp(Fw * .07 / -q.c[2], 1.5, 9); ctx.fillStyle = 'rgba(' + p.col + ',' + (p.life / p.max) + ')'; ctx.fillRect(q.x - s/2, q.y - s/2, s, s); }
-  ctx.font = '700 17px "Saira Condensed","Arial Narrow","Gothic A1",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const p of S.pops) { const q = proj(p.p); if (!q) continue; ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(rad(ui.rot)); ctx.fillStyle = 'rgba(255,173,31,' + Math.min(1, p.life * 2) + ')'; ctx.fillText(p.text, 0, 0); ctx.restore(); }
-}
-function render() {
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  // 1배 화면
-  Fw = F; if (view.cam) ctx.clearRect(0, 0, W, H); else drawBackdrop();
-  drawWorld(); for (const e of S.enemies) e.on1 = e.on;
-  if (S.phase !== 'play') return;
-  // 조준경 안: 같은 장면을 원 안에만 확대해서 다시 그린다 (카메라 영상도 확대)
-  const k = S.adsA, a = Math.max(0, (k - .6) / .4);
-  if (a > 0) {
-    const R = scopeR(), kk = S.kick * 6, cx = W/2 + kk * Math.sin(rad(ui.rot)), cy = H/2 - kk * Math.cos(rad(ui.rot));
-    ctx.fillStyle = 'rgba(0,0,0,' + (.5 * a) + ')'; ctx.fillRect(0, 0, W, H);
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip(); Fw = F * ZOOM;
-    if (view.cam && video.videoWidth) { const s = Math.max(W / video.videoWidth, H / video.videoHeight) * ZOOM, dw = video.videoWidth * s, dh = video.videoHeight * s; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); try { ctx.drawImage(video, W/2 - dw/2, H/2 - dh/2, dw, dh); } catch (e) {} }
-    else drawBackdrop();
-    drawWorld(); ctx.restore(); Fw = F;
-  }
-  if (S.hurt > 0) {
-    const g = ctx.createRadialGradient(W/2, H/2, Math.min(W, H) * .25, W/2, H/2, Math.hypot(W, H) * .55);
-    g.addColorStop(0, 'rgba(255,59,92,0)'); g.addColorStop(1, 'rgba(255,59,92,' + (.6 * S.hurt) + ')'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    if (S.hurtV) { const c = qrot(qInv, S.hurtV), an = Math.atan2(-c[1], c[0]); ctx.strokeStyle = 'rgba(255,59,92,' + S.hurt + ')'; ctx.lineWidth = 6;
-      ctx.beginPath(); ctx.arc(W/2, H/2, Math.min(W, H) * .3, an - .45, an + .45); ctx.stroke(); }
-  }
-  uiSpace(() => { if (a > 0) drawScope(a); else drawHipGun(k / .6); drawArrows(); drawHitInfo(); });
-  drawRadar();
-}
-
-/* ---------- HUD ---------- */
-const hudCache = {};
-function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
-function hud() {
-  if (S.phase !== 'play') return;
-  setText('hpNum', String(S.hp)); setText('waveNum', String(S.wave)); setText('scoreNum', S.score.toLocaleString('ko-KR')); setText('ammoNum', String(S.ammo));
-  if (hudCache.hpW !== S.hp) { hudCache.hpW = S.hp; $('hpFill').style.width = S.hp + '%'; $('vit').classList.toggle('low', S.hp <= 35); }
-  const rb = $('reloadBtn'); rb.classList.toggle('empty', S.ammo === 0 && !S.reloading);
-  rb.style.setProperty('--p', S.reloading ? clamp(1 - (S.reloadEnd - performance.now()) / RELOAD_MS, 0, 1).toFixed(3) : (S.ammo / MAG).toFixed(3));
-}
-let bannerTimer = 0, toastTimer = 0;
-function banner(main, sub) {
-  const b = $('banner'); b.textContent = '';
-  const m = document.createElement('strong'); m.textContent = main; b.appendChild(m);
-  if (sub) { const s = document.createElement('span'); s.textContent = sub; b.appendChild(s); }
-  b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 1900);
-}
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 5200); }
-function setSnd() { $('sndBtn2').textContent = S.muted ? '소리 꺼짐' : '소리 켜짐'; $('sndBtn2').setAttribute('aria-pressed', String(!S.muted)); sfx.setMuted(S.muted); }
-const ORIENT_LABEL = { auto: '화면 자동', land: '화면 가로', port: '화면 세로' };
-function setOrient(o) {
-  if (o) { S.orient = o; save(); }
-  $('orientBtn').textContent = $('orientBtn2').textContent = ORIENT_LABEL[S.orient];
-  const r = wantRot(); if (r !== ui.rot) { ui.rot = r; layoutUi(); }
-}
-function cycleOrient() {
-  setOrient({ auto: 'land', land: 'port', port: 'auto' }[S.orient]);
-  if (S.phase === 'play') toast(S.orient === 'auto' ? '폰을 쥔 방향에 맞춰 화면이 자동으로 돌아갑니다.' : S.orient === 'land' ? '가로 화면으로 고정했습니다. 폰을 옆으로 눕혀 쥐세요.' : '세로 화면으로 고정했습니다.');
-}
-
-/* ---------- 카메라와 동작 센서 ---------- */
-function policyBlocks(name) { try { const p = document.permissionsPolicy || document.featurePolicy; if (p && p.allowsFeature) return !p.allowsFeature(name); } catch (e) {} return false; }
-async function startCamera() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || policyBlocks('camera')) return false;
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    video.srcObject = s; await video.play(); return true;
-  } catch (e) { return false; }
-}
-async function startGyro() {
-  if (!('DeviceOrientationEvent' in window)) return false;
-  // 권한 API가 있으면(iOS, 최신 Chrome) 먼저 묻는다. 결과와 상관없이 실제 센서 값이 들어오는지로 판단한다
-  try { if (typeof DeviceOrientationEvent.requestPermission === 'function') await DeviceOrientationEvent.requestPermission(); } catch (e) {}
-  window.addEventListener('deviceorientation', onOrient, true);
-  const t0 = performance.now();
-  return new Promise(res => { (function chk() { if (view.gyroSeen) return res(true); if (performance.now() - t0 > 900) return res(false); setTimeout(chk, 50); })(); });
-}
-function envNote() {
-  const n = $('envNote');
-  if (policyBlocks('camera')) n.textContent = '이 미리보기 화면은 카메라와 동작 센서를 막습니다. 화면을 드래그해 조준하는 연습 모드로 실행됩니다.';
-  else if (!window.isSecureContext) n.textContent = 'HTTPS 주소가 아니어서 카메라를 쓸 수 없습니다. 화면을 드래그해 조준하는 연습 모드로 실행됩니다.';
-  else if (window.self !== window.top) n.textContent = '시작하면 카메라와 동작 센서 권한을 묻습니다. 막혀 있으면 화면을 드래그해 조준합니다.';
-}
-async function begin() {
-  sfx.init();
-  if (!sensorsTried) {
-    sensorsTried = true; const btn = $('startBtn'); btn.disabled = true; btn.textContent = '준비 중';
-    const gp = startGyro(), cp = startCamera();           // 두 요청 모두 클릭 직후에 시작해야 iOS가 허용한다
-    const [g, c] = await Promise.all([gp, cp]);
-    if (!g) { try { window.removeEventListener('deviceorientation', onOrient, true); } catch (e) {} }
-    view.mode = g ? 'gyro' : 'drag'; view.cam = c; document.body.classList.toggle('cam-on', c);
-    $('modeChip').textContent = (g ? '자이로 조준' : '드래그 조준') + (c ? '' : ' · 카메라 꺼짐');
-    try { if (c && navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {}); } catch (e) {}
-    startGame();
-    if (!g && !c) toast('카메라와 동작 센서를 쓸 수 없어 연습 모드로 실행합니다. 화면을 드래그해 조준하세요.');
-    else if (!c) toast('카메라를 쓸 수 없어 가상 배경으로 실행합니다.');
-    else if (!g) toast('동작 센서를 쓸 수 없어 화면을 드래그해 조준합니다.');
-  } else startGame();
-}
-
-/* ---------- 입력 ---------- */
-let look = null;
-cv.addEventListener('pointerdown', e => {
-  if (S.phase !== 'play') return; e.preventDefault();
-  if (e.button === 2) { toggleAds(); return; }           // 마우스 오른쪽 버튼: 조준
-  if (view.mode === 'gyro') { fire(); return; }
-  look = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
-  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
-});
-cv.addEventListener('pointermove', e => {
-  if (!look || e.pointerId !== look.id) return;
-  const px = e.clientX - look.x, py = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(px) + Math.abs(py);
-  const cr = Math.cos(rad(-ui.rot)), sr = Math.sin(rad(-ui.rot)), dx = px*cr - py*sr, dy = px*sr + py*cr;     // 페이지 좌표의 이동량을 UI 방향으로 돌린다
-  const sens = DRAG_SENS / (scoped() ? ZOOM : 1);          // 조준경 안에서는 배율만큼 천천히 움직인다
-  view.az = wrap(view.az - dx / F * sens); view.pitch = clamp(view.pitch + dy / F * sens, rad(-70), rad(80)); setDragQ();
-});
-const endLook = e => { if (!look || e.pointerId !== look.id) return; if (e.type === 'pointerup' && look.moved < 12 && performance.now() - look.t < 350) fire(); look = null; };
-cv.addEventListener('pointerup', endLook); cv.addEventListener('pointercancel', endLook);
-const fb = $('fireBtn');
-fb.addEventListener('pointerdown', e => { e.preventDefault(); try { fb.setPointerCapture(e.pointerId); } catch (err) {} S.holding = true; fire(); });
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) fb.addEventListener(t, () => { S.holding = false; });
-fb.addEventListener('click', e => { if (e.detail === 0) fire(); });       // 키보드로 누른 경우
-$('reloadBtn').addEventListener('click', reload);
-$('adsBtn').addEventListener('click', () => toggleAds());
-$('pauseBtn').addEventListener('click', pause); $('resumeBtn').addEventListener('click', resume);
-$('exitBtn').addEventListener('click', exitToMenu); $('overExitBtn').addEventListener('click', exitToMenu);
-$('orientBtn').addEventListener('click', cycleOrient); $('orientBtn2').addEventListener('click', cycleOrient);
-$('sndBtn2').addEventListener('click', () => { S.muted = !S.muted; setSnd(); save(); });
-$('startBtn').addEventListener('click', begin);
-$('againBtn').addEventListener('click', begin);
-window.addEventListener('keydown', e => {
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (S.phase === 'play') pause(); else if (S.phase === 'pause') resume(); return; }
-  if (S.phase !== 'play') return;
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) fire(); S.holding = true; }
-  else if (e.code === 'KeyR') reload();
-  else if (e.code === 'KeyF' && !e.repeat) toggleAds();
-  else if (view.mode === 'drag' && e.code.startsWith('Arrow')) {
-    e.preventDefault(); const s = rad(4);
-    if (e.code === 'ArrowLeft') view.az = wrap(view.az - s); else if (e.code === 'ArrowRight') view.az = wrap(view.az + s);
-    else if (e.code === 'ArrowUp') view.pitch = clamp(view.pitch + s, rad(-70), rad(80)); else view.pitch = clamp(view.pitch - s, rad(-70), rad(80));
-    setDragQ();
-  }
-});
-window.addEventListener('keyup', e => { if (e.code === 'Space') S.holding = false; });
-window.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('visibilitychange', () => { S.holding = false; if (document.hidden) pause(); });
-window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 250));
-
-/* ---------- 시작 ---------- */
-let last = 0;
-function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; S.t += dt;
-  update(dt); render(); hud(); requestAnimationFrame(frame);
-}
-function boot(d) {
-  if (d && typeof d.best === 'number') S.best = Math.max(S.best, d.best);
-  resize(); envNote(); setSnd(); setOrient(); demoScene(); setDragQ(); requestAnimationFrame(frame);
-}
-window.__game = { S, view, ui, TYPES, addEnemy, place, fire, pause, resume, exitToMenu, setOrient, toggleAds, IMG };
-const hot = window.claude && window.claude.hot;
-try { if (hot && hot.snapshot) hot.snapshot(() => ({ best: S.best })); } catch (e) {}
-if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
-})();
-</script>
-</body>
+    <script src="vendor/rig-core.min.js"></script>
+    <script src="vendor/peerjs.min.js"></script>
+    <script src="weapon.js"></script>
+    <script src="arena.js"></script>
+    <script src="game.js"></script>
+  </body>
 </html>
